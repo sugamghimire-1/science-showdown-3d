@@ -32,7 +32,7 @@ function texFrom(W, H, fill, srgb = true, rep = [1, 1]) {
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.userData.keep = true; return t; // cached for the session
 }
 // anisotropic filtering costs texture bandwidth on integrated graphics: 2x on LOW, 4x on MEDIUM, 8x above
-const texAniso = () => GFX.level === 'low' ? 2 : GFX.level === 'medium' ? 4 : 8;
+const texAniso = () => gfxAniso();
 // normal map from a height field (Sobel), tileable
 function heightNormal(h, W, H, strength, rep) {
   const at = (x, y) => h[((y + H) % H) * W + ((x + W) % W)];

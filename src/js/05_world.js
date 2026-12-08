@@ -10,7 +10,29 @@ addEventListener('resize', () => { VIEW.w = innerWidth; VIEW.h = innerHeight; })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// Filmic grade inside every material's own tone-mapping step (LOW/MEDIUM draw straight to the screen, with no post pass):
+// the same ACES curve, grade (a touch less saturation, cool shadows, warm highlights), S-curve and vignette as the HIGH/ULTRA
+// post pass, at zero extra cost: no full-screen pass, no extra render target. Imported GLB materials get it too.
+// HIGH/ULTRA render into the composer's target, where three.js turns material tone mapping off, so nothing is applied twice.
+const SS_VIEW = { value: new THREE.Vector2(0, 0) }; // 1/width, 1/height of the drawing buffer (0: no vignette)
+{
+  const C = THREE.ShaderChunk, from = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
+  if (C.tonemapping_pars_fragment.includes(from)) C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace(from, `uniform vec2 ssView;
+vec3 ssFitT( vec3 v ) { vec3 a = v * ( v + 0.0245786 ) - 0.000090537; vec3 b = v * ( 0.983729 * v + 0.4329510 ) + 0.238081; return a / b; }
+vec3 CustomToneMapping( vec3 color ) {
+	if ( ssView.x > 0.0 ) { vec2 c = gl_FragCoord.xy * ssView - 0.5; color *= 1.0 - 0.32 * dot( c, c ) * 2.2; }
+	float L = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
+	color = mix( vec3( L ), color, 0.9 ) * mix( vec3( 0.95, 1.0, 1.06 ), vec3( 1.05, 1.0, 0.93 ), smoothstep( 0.05, 0.6, L / ( 1.0 + L ) ) );
+	color *= toneMappingExposure / 0.6;
+	color = mat3( 0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777 ) * color;
+	color = mat3( 1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602 ) * ssFitT( color );
+	color = clamp( color, 0.0, 1.0 ); return mix( color, color * color * ( 3.0 - 2.0 * color ), 0.22 );
+}`);
+  // every material shares the one viewport uniform (a material's own onBeforeCompile still wins: it then just skips the vignette)
+  const base = THREE.Material.prototype.onBeforeCompile;
+  THREE.Material.prototype.onBeforeCompile = function (sh, r) { sh.uniforms.ssView = SS_VIEW; return base.call(this, sh, r); };
+}
+renderer.toneMapping = THREE.CustomToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -234,7 +256,9 @@ function renderFrame() {
   if (ext && DRS.q.length < 4) { q = DRS.free.pop() || gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }
   const t0 = performance.now();
   if (!renderer.shadowMap.autoUpdate && (++_shF & 1)) renderer.shadowMap.needsUpdate = true; // MEDIUM: shadow map refreshed at 30 Hz
-  if (GFX.level === 'high' || GFX.level === 'ultra') { const u = PostFX.pass.uniforms, pr = renderer.getPixelRatio(); u.uExposure.value = renderer.toneMappingExposure; u.rp.value.set(1 / (VIEW.w * pr), 1 / (VIEW.h * pr)); composer.render(); } else renderer.render(scene, camera);
+  const pr = renderer.getPixelRatio();
+  if (GFX.level === 'high' || GFX.level === 'ultra') { const u = PostFX.pass.uniforms; u.uExposure.value = renderer.toneMappingExposure; u.rp.value.set(1 / (VIEW.w * pr), 1 / (VIEW.h * pr)); composer.render(); }
+  else { SS_VIEW.value.set(1 / Math.round(VIEW.w * pr), 1 / Math.round(VIEW.h * pr)); renderer.render(scene, camera); }
   if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); DRS.q.push(q); DRS.cpu.push(performance.now() - t0); }
   if (ext) drsPoll();
 }
@@ -273,21 +297,35 @@ function contactShadows(fs) {
     Contact.tex.colorSpace = THREE.NoColorSpace;
     const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     for (let i = 0; i < 2; i++) { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: Contact.tex, color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.renderOrder = 1; m.frustumCulled = false; scene.add(m); Contact.m.push(m); }
+    // a small, darker occlusion blob under each foot: the sole really touches the floor (fades as the foot lifts). Shares one material
+    Contact.fm = new THREE.MeshBasicMaterial({ map: Contact.tex, color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    Contact.feet = []; for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(geo, Contact.fm.clone()); m.renderOrder = 1; m.frustumCulled = false; scene.add(m); Contact.feet.push(m); }
   }
   const base = GFX.level === 'low' ? .62 : .42;
   for (let i = 0; i < 2; i++) {
     const m = Contact.m[i], f = fs[i], r = f && f.h && f.h.root;
-    if (!r || !r.visible || !r.parent) { m.visible = false; continue; }
+    if (!r || !r.visible || !r.parent) { m.visible = false; Contact.feet[i * 2].visible = Contact.feet[i * 2 + 1].visible = false; continue; }
     const h = Math.max(0, f.y || 0), k = 1 / (1 + h * .9), down = f.state === 'down' || f.state === 'ko';
     m.visible = true; m.position.set(r.position.x, .015, r.position.z);
     m.scale.set((down ? 2.3 : 1.25) * (1 + h * .25), 1, (down ? 1.0 : .8) * (1 + h * .25));
     m.material.opacity = base * k * k;
+    for (let s = 0; s < 2; s++) {
+      const fm = Contact.feet[i * 2 + s], ft = f.h.j && f.h.j[s ? 'ftR' : 'ftL'];
+      if (!ft || down) { fm.visible = false; continue; }
+      ft.getWorldPosition(_cfp); const lift = Math.max(0, _cfp.y - .07), a = clamp(1 - lift / .22, 0, 1);
+      fm.visible = a > .02; if (!fm.visible) continue;
+      fm.position.set(_cfp.x + Math.sin(r.rotation.y) * .045, .016, _cfp.z + Math.cos(r.rotation.y) * .045); fm.rotation.y = r.rotation.y; fm.scale.set(.2 * (1 + lift * 2), 1, .36 * (1 + lift * 2));
+      fm.material.opacity = .55 * a * a;
+    }
   }
 }
+const _cfp = new THREE.Vector3();
 // ---------- canvas texture helpers ----------
+// anisotropic filtering per level: floors and walls seen at a grazing angle stay sharp instead of smearing (LOW keeps texture bandwidth down)
+const gfxAniso = () => Math.min(renderer.capabilities.getMaxAnisotropy() || 1, GFX.level === 'low' ? 2 : GFX.level === 'medium' ? 8 : 16);
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = GFX.level === 'low' ? 2 : GFX.level === 'medium' ? 4 : 8; // (texture bandwidth on integrated graphics)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = gfxAniso();
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
   if (stageTexs) stageTexs.push(t); // made while an arena builds: freed with that arena
   return t;
