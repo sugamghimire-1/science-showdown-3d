@@ -4,8 +4,8 @@
 // ~12 s at launch. Now the math runs in worker threads, and the finished meshes are saved in IndexedDB so
 // every later launch loads them in a fraction of a second.
 const RealGen = (() => {
-  const VER = 'v5.0f|'; // bump when the sculpting code changes so stale meshes are regenerated (v4.4: baked AO)
-  const FNS = { clamp, lerp, smin, smax, PE, PC, sdPrim, makeSDF, surfaceNets, bakeAO, headPrims, scalpPt, strand, hairPrims, bodyData, headData, hairData, beardData };
+  const VER = 'v5.1|'; // bump when the sculpting code changes so stale meshes are regenerated (v5.1: realistic faces + bodies)
+  const FNS = { clamp, lerp, smin, smax, PE, PC, sdPrim, makeSDF, surfaceNets, bakeAO, headPrims, scalpPt, strand, hairPrims, bodySegs, garmentCtx, garmentAt, bodyData, headData, hairData, beardData };
   const workers = [], idle = [], queue = [], pending = {}, waiters = [];
   let dbP = null, noWorkers = false, mainBusy = false, wURL = null, retireT = 0;
   const stats = { gen: 0, disk: 0, ms: 0, t0: 0, log: [] };
