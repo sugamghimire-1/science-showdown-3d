@@ -29,12 +29,21 @@ function addRim(h, color) {
 // every lit material of a fighter, for the white hit flash
 function flashMats(root) { const out = []; root.traverse(o => { const m = o.material; if (o.isMesh && m && !Array.isArray(m) && m.emissive && !out.some(e => e.m === m)) out.push({ m, c: m.emissive.clone(), i: m.emissiveIntensity }); }); return out; }
 const _white = new THREE.Color(1, 1, 1);
-function radialTex(stops) { return canvasTex(128, 128, (x, w, h) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); for (const [o, c] of stops) g.addColorStop(o, c); x.fillStyle = g; x.fillRect(0, 0, w, h); }); }
+const _radialTexs = {}; // one texture per gradient, shared by every fighter (was 2 new textures per fighter per spawn, never freed)
+function radialTex(stops) {
+  const k = JSON.stringify(stops); if (_radialTexs[k]) return _radialTexs[k];
+  const own = stageTexs; stageTexs = null; // shared: never freed with an arena
+  try { return (_radialTexs[k] = canvasTex(128, 128, (x, w, h) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); for (const [o, c] of stops) g.addColorStop(o, c); x.fillStyle = g; x.fillRect(0, 0, w, h); })); } finally { stageTexs = own; }
+}
 function addRot(q, axis, a) { if (a) { _qa.setFromAxisAngle(axis, a); q.multiply(_qa); } }
 const STAMINA = { max: 100, regen: 18, delay: 40, dodge: 22, dash: 6 };
 const SIDESTEP = { total: 22, inv0: 2, inv1: 15, dist: .8 };
 const _wp = new THREE.Vector3(), _wp2 = new THREE.Vector3(), _zAxis = new THREE.Vector3(0, 0, 1);
 const LIMB_PARENT = { haL: 'elL', haR: 'elR', ftL: 'knL', ftR: 'knR', knR: 'thR', knL: 'thL' };
+// per-frame constants (hoisted so animate()/step() allocate nothing)
+const NOT_VULN = new Set(['down', 'getup', 'ko', 'win', 'intro', 'ultLock', 'grabbed']), LEAN_STATES = new Set(['idle', 'walk', 'run', 'dash', 'land', 'attack']);
+const RE_LIMB_R = /R$/, RE_LIMB_L = /L$/, RE_KICK = /^f|ft|foot|kn/i, _auraC = new THREE.Color();
+let WALK_FEET = null; // [['L', FL0, 0], ['R', FR0, .5]], built on first use (FL0/FR0 live in the rig file)
 
 class Fighter {
   constructor(game, idx, key, alt) {
@@ -77,7 +86,7 @@ class Fighter {
   holdFwd() { return this.face > 0 ? this.pad.held.right : this.pad.held.left; }
   isAttacking() { return this.state === 'attack' && this.move && this.move.hits && this.mf < this.move.hits[this.move.hits.length - 1].f1; }
   dodging() { return this.state === 'sidestep' && this.st >= SIDESTEP.inv0 && this.st <= SIDESTEP.inv1; }
-  vulnerable() { return !['down', 'getup', 'ko', 'win', 'intro', 'ultLock', 'grabbed'].includes(this.state) && !this.dodging(); }
+  vulnerable() { return !NOT_VULN.has(this.state) && !this.dodging(); }
   useStamina(n) { this.stamina = Math.max(0, this.stamina - n); this.stamDelay = STAMINA.delay; }
 
   startMove(name) {
@@ -253,7 +262,8 @@ class Fighter {
   advanceMove(frame) {
     const m = this.move; this.mf++;
     if (m.lunge) for (const [a, b, v] of m.lunge) if (this.mf >= a && this.mf <= b) this.vx = v * this.face * (this.buff?.kind === 'speed' ? 1.2 : 1);
-    if (!m.lunge || !m.lunge.some(([a, b]) => this.mf >= a && this.mf <= b + 2)) if (!m.air) this.vx *= .8;
+    let lunging = false; if (m.lunge) for (let i = 0; i < m.lunge.length; i++) { const L = m.lunge[i]; if (this.mf >= L[0] && this.mf <= L[1] + 2) { lunging = true; break; } }
+    if (!lunging && !m.air) this.vx *= .8;
     if (m.special && m.specialAt === this.mf) this.g.spawnSpecial(this, m.special);
     if (m.skillAt != null && (Array.isArray(m.skillAt) ? m.skillAt.includes(this.mf) : m.skillAt === this.mf)) this.g.skillFire(this, m.skill);
     if (m.teleportAt === this.mf) this.g.teleportBehind(this, m.skill);
@@ -359,7 +369,7 @@ class Fighter {
         if (this.blocking && this.opp.isAttacking()) { this.T('block'); k = 26; break; }
         this.T('guard'); k = 12;
         this.walkPh += fwd * dt / .62;
-        for (const [side, base, off] of [['L', FL0, 0], ['R', FR0, .5]]) {
+        for (const [side, base, off] of (WALK_FEET ||= [['L', FL0, 0], ['R', FR0, .5]])) {
           let q = (this.walkPh + off) % 1; if (q < 0) q += 1;
           let z, lift;
           if (q < .5) { const u = q / .5; z = base[1] + .16 * (-1 + 2 * ease.io(u)); lift = Math.sin(u * Math.PI) * .07; }
@@ -374,7 +384,7 @@ class Fighter {
       case 'run': {
         const fwd = Math.abs(this.vx); this.T('run'); k = 14;
         this.walkPh += fwd * dt / 1.25;
-        for (const [side, base, off] of [['L', FL0, 0], ['R', FR0, .5]]) {
+        for (const [side, , off] of (WALK_FEET ||= [['L', FL0, 0], ['R', FR0, .5]])) {
           let q = (this.walkPh + off) % 1; if (q < 0) q += 1;
           let z, lift;
           if (q < .45) { const u = q / .45; z = .02 + .34 * (-1 + 2 * ease.io(u)); lift = Math.sin(u * Math.PI) * .17; }
@@ -446,11 +456,10 @@ class Fighter {
     this.aura.visible = this.aura.material.opacity > .01; this.aura.position.set(0, 1.0, 0); this.aura.scale.set(2.1 + Math.sin(t * 5) * .1, 2.7, 1);
     // whole-body rotations: spins, cartwheels, flips (pivot at the hips), and the juggle backflip
     const rig = this.h.rig, m = s === 'attack' || (s === 'jump' && this.move) ? this.move : null, piv = LEG.hip;
-    const prog = (rng) => clamp((this.mf - rng[0]) / (rng[1] - rng[0]), 0, 1);
     rig.rotation.set(0, 0, 0); rig.position.set(0, 0, 0);
-    if (m && m.spin) rig.rotation.y = -Math.PI * 2 * m.spin[2] * ease.io(prog(m.spin));
-    else if (m && m.roll) { const a = Math.PI * 2 * ease.io(prog(m.roll)); rig.rotation.z = a; rig.position.set(piv * Math.sin(a), piv - piv * Math.cos(a), 0); }
-    else if (m && m.flip) { const a = -Math.PI * 2 * ease.io(prog(m.flip)); rig.rotation.x = a; rig.position.set(0, piv - piv * Math.cos(a), -piv * Math.sin(a)); }
+    if (m && m.spin) rig.rotation.y = -Math.PI * 2 * m.spin[2] * ease.io(this.prog(m.spin));
+    else if (m && m.roll) { const a = Math.PI * 2 * ease.io(this.prog(m.roll)); rig.rotation.z = a; rig.position.set(piv * Math.sin(a), piv - piv * Math.cos(a), 0); }
+    else if (m && m.flip) { const a = -Math.PI * 2 * ease.io(this.prog(m.flip)); rig.rotation.x = a; rig.position.set(0, piv - piv * Math.cos(a), -piv * Math.sin(a)); }
     else if (s === 'jump' && this.djF < 26 && !m) { const a = -Math.PI * 2 * ease.io(this.djF / 26); rig.rotation.x = a; rig.position.set(0, piv - piv * Math.cos(a), -piv * Math.sin(a)); }
     else if (s === 'ko' && this.koBounce > 0) { this.koBounce = Math.max(0, this.koBounce - dt * 2.2); rig.position.y = Math.abs(Math.sin(this.koBounce * Math.PI * 2)) * this.koBounce * .14; }
     else if (s === 'air') { this.airRot = lerp(this.airRot || 0, -Math.min(this.spin, 1.0), damp(8, dt)); rig.rotation.x = this.airRot; }
@@ -460,7 +469,7 @@ class Fighter {
     r.updateMatrixWorld(true);
     // aura: ultimate ready, buffed, or in RAGE (red)
     if (dt > 0 && (this.meter >= 300 || this.buff || this.rage || this.boss) && this.g.screen === 'fight' && Math.random() < (GFX.level === 'low' ? .25 : .7)) {
-      const c = new THREE.Color(this.buff ? this.c.sk.color : this.rage && this.meter < 300 ? 0xff2020 : this.c.accent);
+      const c = _auraC.set(this.buff ? this.c.sk.color : this.rage && this.meter < 300 ? 0xff2020 : this.c.accent);
       this.g.fx.p.emit(this.x + rand(-.35, .35), rand(.1, 1.7), this.z + rand(-.3, .3), 0, rand(.8, 2), 0, rand(.4, .8), .09, 0, c.r, c.g, c.b, -1, .5);
     }
     if (dt > 0 && this.slowT > 0 && Math.random() < .5) this.g.fx.p.emit(this.x + rand(-.4, .4), rand(.3, 1.8), this.z, 0, .2, 0, .6, .12, 0, .6, .4, 1);
@@ -471,14 +480,14 @@ class Fighter {
   secondary(dt, t, s) {
     const J = this.h.j, sp = this.sp, fv = this.vx * this.face;
     const acc = clamp((fv - this._fv) / dt, -60, 60); this._fv = fv;
-    const tgt = ['idle', 'walk', 'run', 'dash', 'land', 'attack'].includes(s) ? clamp(-acc * .006, -.22, .22) : 0;
+    const tgt = LEAN_STATES.has(s) ? clamp(-acc * .006, -.22, .22) : 0;
     sp.leanV += ((tgt - sp.lean) * 110 - sp.leanV * 11) * dt; sp.lean += sp.leanV * dt;
     sp.recV += (-sp.rec * 170 - sp.recV * 10) * dt; sp.rec += sp.recV * dt;
     addRot(J.spine.quaternion, _xAxis, sp.lean * .45 + sp.rec * .35);
     addRot(J.chest.quaternion, _xAxis, sp.lean * .35 + sp.rec * .5);
     addRot(J.head.quaternion, _xAxis, -sp.lean * .4 + sp.rec * .9);
     if (s === 'attack' && this.move && this.move.hits && this.move.hits[0]) { // anticipation: pull the striking side back before the hit, overshoot after
-      const h0 = this.move.hits[0], side = /R$/.test(h0.limb || '') ? -1 : /L$/.test(h0.limb || '') ? 1 : 0, kick = /^f|ft|foot|kn/i.test(h0.limb || '');
+      const h0 = this.move.hits[0], lb = h0.limb || '', side = RE_LIMB_R.test(lb) ? -1 : RE_LIMB_L.test(lb) ? 1 : 0, kick = RE_KICK.test(lb);
       let a = 0; if (this.mf < h0.f0) a = -Math.sin(clamp(this.mf / Math.max(1, h0.f0), 0, 1) * Math.PI * .5) * .16; else if (this.mf <= h0.f1 + 6) a = Math.sin(clamp((this.mf - h0.f0) / (h0.f1 + 6 - h0.f0), 0, 1) * Math.PI) * .1;
       if (side) addRot(J.chest.quaternion, _yAxis, a * side * (kick ? .5 : 1));
       addRot(J.spine.quaternion, _xAxis, (this.mf < h0.f0 ? -1 : 1) * Math.abs(a) * .35);
@@ -498,6 +507,7 @@ class Fighter {
       else addRot(J.chest.quaternion, _yAxis, Math.sin(ph * .6) * .12);
     }
   }
+  prog(rng) { return clamp((this.mf - rng[0]) / (rng[1] - rng[0]), 0, 1); }
   sampleMove() {
     const m = this.move, a = m.anim, f = this.mf;
     let i = 0; while (i < a.length - 1 && a[i + 1][0] <= f) i++;

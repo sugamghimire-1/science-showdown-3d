@@ -1,6 +1,9 @@
 // ===== 07_game.js =====
 // ---------- game ----------
 const ANN = $('announce');
+// HUD writes go through hudSet: a value that didn't change since the last frame never touches the DOM (no style/layout work)
+const _hudC = new WeakMap();
+function hudSet(el, prop, v) { let c = _hudC.get(el); if (!c) _hudC.set(el, c = {}); if (c[prop] === v) return; c[prop] = v; if (prop === 'text') el.textContent = v; else el.style[prop] = v; }
 const STAGE_HALF = 14, MAX_SEP = 9;
 class GameCore {
   constructor() {
@@ -110,7 +113,7 @@ class GameCore {
       // instant replay of the match-winning blow, then results (skippable with any key)
       this.later(1.9, () => { if (this.mode !== 'training' && !this.noRender && this.lastRoundKO) Replay.play(this, () => this.results(champ)); else this.later(1.6, () => this.results(champ)); });
     } else {
-      if (winner) this.later(.3, () => this.announce(winner.c.name + ' WINS ROUND', 1.4));
+      if (winner) this.later(.3, () => this.announce('ROUND TO ' + winner.c.name, 1.4));
       this.round++; this.later(2.4, () => this.startRound(false));
     }
   }
@@ -126,7 +129,7 @@ class GameCore {
     if (def.state === 'attack' && def.move?.armor && def.mf >= def.move.armor[0] && def.mf <= def.move.armor[1] && h.lvl !== 'l' && !h.unblockable) {
       const dmg = Math.max(1, Math.round(h.dmg * (h.fixed ? 1 : HP_SCALE) * att.c.dmg * .5)); def.hp = Math.max(1, def.hp - dmg); this.dmgPop(point, dmg, false);
       this.hitstop = 6; this.fx.sparks(point, 0xffb030, 26, 4, .07); this.fx.ring(point, 0xffb030, 1, .25); Audio.block(); Audio.hit(.6);
-      if (!def._crushCalled) { def._crushCalled = true; this.callout('POWER CRUSH!', def.idx, '#ffb030', .9); }
+      if (!def._crushCalled) { def._crushCalled = true; this.callout('POWER CRUSH', def.idx, THEME.energy, .9); }
       return false;
     }
     // --- counter stance (Third Law Counter / One More Thing) ---
@@ -144,7 +147,7 @@ class GameCore {
       def.pad.buf[backBtn] = null; def.setState('block', 6); def.react = 'block';
       def.stamina = Math.min(STAMINA.max, def.stamina + 10); def.meter = Math.min(300, def.meter + 25); def.stats.parries++;
       if (!src.projectile) { att.move = null; att.setState('hit', 26); att.react = 'stagger'; att.vx = -dir * 1.5; }
-      this.hitstop = 10; this.fx.parry(point); Audio.parry(); this.callout('PARRY!', def.idx, '#7ad8ff', .9); this.shake(.1);
+      this.hitstop = 10; this.fx.parry(point); Audio.parry(); this.callout('PARRY!', def.idx, THEME.silver, .9); this.shake(.1);
       return false;
     }
     let blocked = false;
@@ -153,7 +156,7 @@ class GameCore {
       const cost = (8 + h.dmg * .2) * (h.gb || 1); // guard crushers (h.gb) drain much more stamina
       if (def.stamina < cost) { // --- guard break ---
         def.stamina = 0; def.stamDelay = 70; def.setState('hit', 44); def.react = 'guardBreak'; def.vx = dir * 1.6; def.setMood('hurt');
-        this.hitstop = 12; this.fx.shatter(point); Audio.shatter(); this.callout('GUARD BREAK!', def.idx, '#ff4040', 1.1); this.shake(.25); this.impact();
+        this.hitstop = 12; this.fx.shatter(point); Audio.shatter(); this.callout('GUARD BROKEN', def.idx, THEME.accent, 1.1); this.shake(.25); this.impact();
         return false;
       }
       def.useStamina(cost);
@@ -167,7 +170,7 @@ class GameCore {
     }
     // counter hit: interrupted the opponent's attack during its startup
     const counterHit = def.state === 'attack' && def.move && def.move.hits && def.mf < def.move.hits[0].f0;
-    if (counterHit) this.callout('COUNTER HIT', att.idx, '#ffd23f', .8);
+    if (counterHit) this.callout('COUNTER HIT', att.idx, THEME.energy, .8);
     const scale = (def.combo === 0 ? 1 : Math.max(.35, 1 - def.combo * .11)) * (counterHit ? 1.2 : 1) * (att.buff?.kind === 'dmg' ? 1.35 : 1) * (att.rage ? 1.1 : 1);
     // anti-spam: the same move landing again and again inside 2.5 s loses damage (combos must be varied)
     const mv = src.projectile ? 'proj' : att.moveName; att._rep = att._rep && att._rep.mv === mv && this.frameNo - att._rep.f < 150 ? { mv, f: this.frameNo, n: att._rep.n + 1 } : { mv, f: this.frameNo, n: 0 };
@@ -177,7 +180,7 @@ class GameCore {
     att.stats.dmg += Math.min(dmg, Math.max(0, def.hp)); this.dmgPop(point, dmg, counterHit);
     // RAGE: below 20% health the fighter glows red and hits 10% harder
     if (!def.rage && def.hp - dmg > 0 && def.hp - dmg < def.c.hp * .2 && this.mode !== 'training') {
-      def.rage = true; this.later(.15, () => { this.callout('RAGE!', def.idx, '#ff3030', 1.2); Audio.boom(.6); this.fx.ring(def.limbPoint('chest', new THREE.Vector3()), 0xff2020, 2.2, .5); });
+      def.rage = true; this.later(.15, () => { this.callout('RAGE!', def.idx, THEME.accent, 1.2); Audio.boom(.6); this.fx.ring(def.limbPoint('chest', new THREE.Vector3()), 0xff2020, 2.2, .5); });
     }
     if (def.sp) def.sp.recV -= 5 + h.pow * 5; if (att.sp) att.sp.recV += 1.5;
     def.hp = Math.max(0, def.hp - dmg); def.combo++; def.comboDmg = (def.combo === 1 ? 0 : def.comboDmg) + dmg;
@@ -199,9 +202,9 @@ class GameCore {
     this.showCombo(att, def); att.stats.maxCombo = Math.max(att.stats.maxCombo, def.combo);
     // named string finisher landed inside a real combo: callout, bonus meter, extra punch
     if (!src.projectile && att.move && att.move.ender && def.combo >= 3 && h === att.move.hits[att.move.hits.length - 1]) {
-      this.callout(att.move.ender + '!', att.idx, '#' + new THREE.Color(att.c.accent ?? 0xffd23f).getHexString(), 1.3); att.meter = Math.min(300, att.meter + 40);
-      this.hitstop = Math.max(this.hitstop, 10); this.fovKick(1.8); arenaHype(.8); this.fx.ring(point, att.c.accent ?? 0xffd23f, 1.6, .4); Audio.cheer && Audio.cheer(1);
-      Trails.finisher(point, att.c.accent ?? 0xffd23f, def); // light streaks + ground shock ring
+      this.callout(att.move.ender + '!', att.idx, '#' + new THREE.Color(att.c.accent ?? themeHex('energy')).getHexString(), 1.3); att.meter = Math.min(300, att.meter + 40);
+      this.hitstop = Math.max(this.hitstop, 10); this.fovKick(1.8); arenaHype(.8); this.fx.ring(point, att.c.accent ?? themeHex('energy'), 1.6, .4); Audio.cheer && Audio.cheer(1);
+      Trails.finisher(point, att.c.accent ?? themeHex('energy'), def); // light streaks + ground shock ring
     }
     Replay.hit(this, point, h.pow, h.color || (h.fire ? 0xff7a20 : 0xffd36a));
     if (def.pad.slot != null) rumble(def.pad.slot, .35 + h.pow * .35, .5, 90 + h.pow * 70); // controller feedback
@@ -213,10 +216,10 @@ class GameCore {
   }
   onDodge(def, att) {
     if (def.dodgeHit) return; def.dodgeHit = true; def.stats.dodges++;
-    this.callout('DODGE!', def.idx, '#9affc8', .8); this.slow = .25; this.slowScale = .35; Audio.whoosh(1.4);
+    this.callout('DODGED', def.idx, THEME.text, .8); this.slow = .25; this.slowScale = .35; Audio.whoosh(1.4);
     def.meter = Math.min(300, def.meter + 10); this.fx.afterimage(def);
   }
-  callout(text, idx, color = '#fff', dur = .9) {
+  callout(text, idx, color = THEME.text, dur = .9) {
     const el = document.createElement('div'); el.className = 'callout ' + (idx === 0 ? 'l' : 'r'); el.textContent = text; el.style.color = color;
     $('callouts').appendChild(el); setTimeout(() => el.remove(), dur * 1000 + 400);
   }
@@ -261,7 +264,7 @@ class GameCore {
         break;
       }
       case 'buff': {
-        f.buff = { kind: sk.buff, t: 420 }; this.callout(sk.buff === 'dmg' ? 'POWER UP!' : 'SPEED UP!', f.idx, '#' + col.getHexString(), 1);
+        f.buff = { kind: sk.buff, t: 420 }; this.callout(sk.buff === 'dmg' ? 'POWER UP' : 'SPEED UP', f.idx, '#' + col.getHexString(), 1);
         const c = f.limbPoint('chest', new THREE.Vector3()); this.fx.ring(c, sk.color, 2.5, .5); this.fx.sparks(c, sk.color, 50, 5, .08); Audio.ready();
         break;
       }
@@ -272,7 +275,7 @@ class GameCore {
     att.startMove('throwHold'); att.vx = 0;
     def.move = null; def.setState('grabbed'); def.setMood('hurt'); def.pad.buf.lp = def.pad.buf.lk = null;
     this.hitstop = 6; Audio.block(); this.fx.sparks(def.limbPoint('chest', new THREE.Vector3()), 0xffffff, 16, 3, .05);
-    this.callout('GRAB!', att.idx, '#ffffff', .6);
+    this.callout('GRABBED', att.idx, THEME.text, .6);
   }
   finishThrow(att) {
     const def = att.opp; if (def.state !== 'grabbed') return;
@@ -285,7 +288,7 @@ class GameCore {
   throwBreak(att, def) {
     for (const f of [att, def]) { f.move = null; f.setState('hit', 16); f.react = 'stagger'; f.vx = (f === att ? -1 : 1) * att.face * 3.2; }
     this.hitstop = 8; Audio.parry(); this.flash(.25);
-    this.fx.ring(def.limbPoint('chest', new THREE.Vector3()), 0xffffff, 1.4, .3); this.callout('THROW BREAK!', def.idx, '#ffffff', 1);
+    this.fx.ring(def.limbPoint('chest', new THREE.Vector3()), 0xffffff, 1.4, .3); this.callout('ESCAPED', def.idx, THEME.text, 1);
   }
   teleportBehind(f, sk) {
     const o = f.opp, side = Math.sign(o.x - f.x) || f.face;
@@ -296,8 +299,8 @@ class GameCore {
   showCombo(att, def) {
     const el = $(att.idx === 0 ? 'c1' : 'c2');
     if (def.combo >= 2) {
-      const n = def.combo, grade = n >= 10 ? 'LEGENDARY!' : n >= 7 ? 'AWESOME!' : n >= 5 ? 'GREAT!' : n >= 3 ? 'NICE!' : '';
-      el.innerHTML = `<b>${n}</b> HITS<small>${grade ? '<i>' + grade + '</i>' : ''}${Math.round(def.comboDmg)} DAMAGE</small>`; el.style.opacity = 1;
+      const n = def.combo, grade = n >= 10 ? 'okay, show-off' : n >= 7 ? 'that was rude' : n >= 5 ? 'spicy' : n >= 3 ? 'nice' : '';
+      el.innerHTML = `<b>${n}</b> HITS<small>${grade ? '<i>' + grade + '</i>' : ''}${Math.round(def.comboDmg)} damage</small>`; el.style.opacity = 1;
       el.classList.toggle('hot', n >= 5); const st = el._st || (el._st = { s: 1 }); animStop(st); st.s = 1.75;
       anim(st, { s: 1 }, { duration: 520, easing: 'outElastic', update: o => { el.style.transform = `scale(${o.s}) rotate(${(o.s - 1) * (att.idx ? 8 : -8)}deg)`; } });
       clearTimeout(el._t); el._t = setTimeout(() => el.style.opacity = 0, 1400);
@@ -402,9 +405,9 @@ class GameCore {
     if (rageArt) { f.rage = false; f.rageUsed = true; } else f.meter -= 300;
     f.stats.ults++;
     this.cine = { f, o, u, t: 0, step: 0, objs: [], ticks: 0, mul: rageArt ? .6 : 1 };
-    if (rageArt) this.callout('RAGE ART!', f.idx, '#ff3030', 1.2);
+    if (rageArt) this.callout('RAGE ART!', f.idx, THEME.accent, 1.2);
     f.setState('intro'); f.introPose = 'point'; f.vx = 0; f.setMood('angry'); f.dropWings?.();
-    const cut = $('cutin'); cut.querySelector('.who').textContent = f.c.full.toUpperCase(); cut.querySelector('.what').textContent = (rageArt ? 'RAGE ART · ' : '') + u.name;
+    const cut = $('cutin'); cut.querySelector('.who').textContent = f.c.full.toUpperCase(); cut.querySelector('.what').textContent = (rageArt ? 'RAGE ART: ' : '') + u.name;
     const pimg = HIRES[f.key + '|' + GFX.style + '|512'] || this.portraits[f.key];
     const img = cut.querySelector('img'); if (pimg) { img.src = pimg; img.style.display = ''; } else img.style.display = 'none';
     cut.classList.remove('on'); void cut.offsetWidth; cut.classList.add('on'); cut.style.borderColor = f.c.color;
@@ -647,7 +650,7 @@ class GameCore {
   updateHUD(full) {
     const [a, b] = this.f; if (!a) return;
     if (full) {
-      $('n1').textContent = a.c.name; $('n2').textContent = (this.mode === 'cpu' ? 'CPU · ' : '') + b.c.name;
+      $('n1').textContent = a.c.name; $('n2').textContent = b.c.name + (this.mode === 'cpu' ? ' (CPU)' : '');
       $('n1').style.color = a.c.color; $('n2').style.color = b.c.color;
       for (const [i, f] of [[1, a], [2, b]]) {
         $('r' + i).innerHTML = [0, 1].map(k => `<div class="pip ${f.wins > k ? 'won' : ''}"></div>`).join('');
@@ -656,29 +659,32 @@ class GameCore {
       }
       $('rl').textContent = this.mode === 'training' ? 'TRAINING' : (a.wins === 1 && b.wins === 1 ? 'FINAL' : 'ROUND ' + this.round);
     }
+    const EL = this._hudE || (this._hudE = {}), E = id => EL[id] || (EL[id] = $(id)); // HUD nodes are static: look them up once
     for (const [i, f] of [[1, a], [2, b]]) {
-      const s = f.stamina / STAMINA.max; $('s' + i).style.width = 'calc(' + (s * 100) + '% - 2px)';
-      const sw = $('sw' + i); sw.classList.toggle('mid', s < .5 && s >= .22); sw.classList.toggle('low', s < .22);
-      $('bf' + i).textContent = f.buff ? (f.buff.kind === 'dmg' ? 'POWER ▲' : 'SPEED ▲') + ' ' + Math.ceil(f.buff.t / 60) : f.slowT > 0 ? 'SLOWED' : f.rage ? 'RAGE' : '';
-      $('bf' + i).style.color = f.rage && !f.buff && !(f.slowT > 0) ? '#ff4040' : '';
+      const s = f.stamina / STAMINA.max; hudSet(E('s' + i), 'width', 'calc(' + Math.round(s * 200) / 2 + '% - 2px)');
+      const sw = E('sw' + i); sw.classList.toggle('mid', s < .5 && s >= .22); sw.classList.toggle('low', s < .22);
+      const bf = E('bf' + i);
+      hudSet(bf, 'text', f.buff ? (f.buff.kind === 'dmg' ? 'POWER ▲' : 'SPEED ▲') + ' ' + Math.ceil(f.buff.t / 60) : f.slowT > 0 ? 'SLOWED' : f.rage ? 'RAGE' : '');
+      hudSet(bf, 'color', f.rage && !f.buff && !(f.slowT > 0) ? THEME.accent : '');
     }
-    $('timer').classList.toggle('hurry', this.timer <= 10 && this.mode !== 'training');
+    E('timer').classList.toggle('hurry', this.timer <= 10 && this.mode !== 'training');
     const now = this.t, hdt = Math.min(.05, Math.max(0, now - (this._hudT ?? now))); this._hudT = now;
     for (const [i, f] of [[1, a], [2, b]]) {
       const pct = Math.max(0, f.hp / f.c.hp * 100);
-      $('lowhp' + i).classList.toggle('on', pct < 25 && pct > 0 && this.fighting);
-      const sg = 1 - (f.spCd || 0) / SPECIAL_CD; $('g' + i).style.width = sg * 100 + '%'; $('sg' + i).classList.toggle('full', sg >= 1);
-      const fill = $('h' + i); fill.style.width = pct + '%'; fill.classList.toggle('low', pct < 25);
+      E('lowhp' + i).classList.toggle('on', pct < 25 && pct > 0 && this.fighting);
+      const sg = 1 - (f.spCd || 0) / SPECIAL_CD; hudSet(E('g' + i), 'width', Math.round(sg * 100) + '%'); E('sg' + i).classList.toggle('full', sg >= 1);
+      const fill = E('h' + i); hudSet(fill, 'width', pct.toFixed(1) + '%'); fill.classList.toggle('low', pct < 25);
       if (f._lag == null || pct >= f._lag) { f._lag = pct; f._lagHold = 0; }
       else { if (f._lastPct != null && pct < f._lastPct) { f._lagHold = now + .55; const box = fill.parentNode; box.classList.add('hit'); clearTimeout(box._t); box._t = setTimeout(() => box.classList.remove('hit'), 110); }
         if (now > f._lagHold) f._lag = Math.max(pct, f._lag - Math.max((f._lag - pct) * 3.2, 9) * hdt); }
-      f._lastPct = pct; $('l' + i).style.width = f._lag + '%';
-      $('m' + i).querySelectorAll('.seg').forEach((s, k) => { const v = clamp((f.meter - k * 100) / 100, 0, 1); s.firstChild.style.width = v * 100 + '%'; s.classList.toggle('full', v >= 1); });
-      const ready = f.meter >= 300, m = $('m' + i);
+      f._lastPct = pct; hudSet(E('l' + i), 'width', f._lag.toFixed(1) + '%');
+      const m = E('m' + i), segs = m._segs || (m._segs = [...m.querySelectorAll('.seg')]);
+      for (let k = 0; k < segs.length; k++) { const v = clamp((f.meter - k * 100) / 100, 0, 1); hudSet(segs[k].firstChild, 'width', Math.round(v * 200) / 2 + '%'); segs[k].classList.toggle('full', v >= 1); }
+      const ready = f.meter >= 300;
       if (ready && !m.classList.contains('ready') && this.fighting) Audio.ready();
       m.classList.toggle('ready', ready);
     }
-    $('timer').textContent = Math.ceil(this.timer);
+    hudSet(E('timer'), 'text', String(Math.ceil(this.timer)));
   }
   results(champ) { this.fighting = false; Audio.stopSong(); if (Arcade.on) Arcade.onResult(champ); else Menu.show('results', champ); }
 }
@@ -746,19 +752,19 @@ function streaks(sp, color) { // light streaks that wipe across behind the text
   }
 }
 function roundCall(text) { // "ROUND 1": letters drop in one after another (stagger 45 ms, outBack)
-  const sp = splashText(text, 'round'); streaks(sp, '#ffb020');
+  const sp = splashText(text, 'round'); streaks(sp, THEME.silver);
   sp.spans.forEach((s, i) => anim({ k: 0 }, { k: [0, 1] }, { delay: i * 45, duration: 560, easing: 'outBack', update: o => { s.style.transform = `translateY(${(1 - o.k) * -90}px) scale(${2.4 - 1.4 * o.k})`; s.style.opacity = clamp(o.k * 1.8, 0, 1); } }));
   splashOut(sp, 1050, 260, .25);
 }
 function fightCall() { // "FIGHT!": elastic burst + shockwave ring
-  const sp = splashText('FIGHT!', 'fight'); streaks(sp, '#ff4020');
+  const sp = splashText('FIGHT!', 'fight'); streaks(sp, THEME.accent);
   const ring = document.createElement('div'); ring.className = 'shock'; sp.el.appendChild(ring);
   anim({ k: 0 }, { k: [0, 1] }, { duration: 750, easing: 'outElastic', update: o => { if (sp.live()) sp.el.querySelector('.txt').style.transform = `scale(${.25 + .75 * o.k})`; } });
   anim({ k: 0 }, { k: [0, 1] }, { duration: 650, easing: 'outExpo', update: o => { ring.style.transform = `translate(-50%,-50%) scale(${.15 + o.k * 3.2})`; ring.style.opacity = 1 - o.k; } });
   splashOut(sp, 820, 320, .5);
 }
 function koSplash() { // giant K . O slammed in letter by letter, trembles, holds, fades
-  const sp = splashText('K.O.', 'ko'); streaks(sp, '#ff1010');
+  const sp = splashText('K.O.', 'ko'); streaks(sp, THEME.accent);
   const ring = document.createElement('div'); ring.className = 'shock red'; sp.el.appendChild(ring);
   anim({ k: 0 }, { k: [0, 1] }, { duration: 800, easing: 'outExpo', update: o => { ring.style.transform = `translate(-50%,-50%) scale(${.2 + o.k * 4})`; ring.style.opacity = 1 - o.k; } });
   sp.spans.forEach((s, i) => anim({ k: 0 }, { k: [0, 1] }, { delay: i * 85, duration: 430, easing: 'outExpo', update: o => { s.style.transform = `scale(${4.2 - 3.2 * o.k}) rotate(${(1 - o.k) * (i % 2 ? 14 : -14)}deg)`; s.style.opacity = clamp(o.k * 2.2, 0, 1); } }));

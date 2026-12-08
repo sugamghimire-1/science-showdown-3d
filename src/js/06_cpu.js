@@ -77,7 +77,8 @@ class CPU {
       return;
     }
     // --- defence: react to opponent's attack ---
-    const incoming = g.projectiles.find(p => p.owner === o && Math.abs(p.x - f.x) < 3.2 && Math.sign(f.x - p.x) === Math.sign(p.vx));
+    let incoming = null; // (plain loop: runs every sim step)
+    for (let i = 0; i < g.projectiles.length; i++) { const p = g.projectiles[i]; if (p.owner === o && Math.abs(p.x - f.x) < 3.2 && Math.sign(f.x - p.x) === Math.sign(p.vx)) { incoming = p; break; } }
     if ((o.isAttacking() && dist < 2.6) || incoming) {
       const id = incoming ? incoming : o.move;
       if (this.seenMove !== id) { this.seenMove = id; this.blockDecision = { at: frame + L.react * .5, block: Math.random() < L.block, jump: incoming && Math.random() < .2 * L.read, dodge: Math.random() < L.read * .35 && f.stamina > 35 }; }

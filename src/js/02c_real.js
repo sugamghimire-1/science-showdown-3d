@@ -172,7 +172,7 @@ function meshGeometry(m, uvScale, uvMode) {
   g.setAttribute('uv', new THREE.BufferAttribute(boxUV(m.P, m.N, uvScale, uvMode), 2)); g.setIndex(new THREE.BufferAttribute(m.I, 1));
   g.userData.keep = true; return g;
 }
-const realRes = () => GFX.level === 'low' ? 1.6 : GFX.level === 'medium' ? 1.25 : 1;
+const realRes = () => { const L = gfxSculptLevel(); return L === 'low' ? 1.6 : L === 'medium' ? 1.25 : 1; };
 
 // ---------- body ----------
 const BODY_BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'shL', 'elL', 'haL', 'shR', 'elR', 'haR', 'thL', 'knL', 'ftL', 'thR', 'knR', 'ftR'];
@@ -622,17 +622,19 @@ function skinHand(hd, ha, mat) {
 function makeRealHuman(spec, key) {
   const root = new THREE.Group(), rig = new THREE.Group(); rig.scale.setScalar(spec.scale || 1); root.add(rig);
   const j = {}, F = spec.gender === 'f', B = spec.bulk || 1, top = spec.top || 'tee', phys = GFX.level !== 'low';
+  const coat = GFX.level === 'high' || GFX.level === 'ultra'; // MEDIUM: cloth sheen yes, clearcoat no (a second specular lobe per pixel; on skin it was barely visible)
+  const cc = (o) => coat ? o : {};
   const mat = (o) => phys ? new THREE.MeshPhysicalMaterial(o) : new THREE.MeshStandardMaterial(o);
   const hairCol = new THREE.Color(spec.hair), browCol = new THREE.Color(spec.brow ?? spec.facialColor ?? spec.hair).multiplyScalar(spec.brow ? 1 : hairCol.getHSL({}).l > .45 ? .42 : .75);
   const M = {
-    skin: mat({ color: spec.skin, roughness: .55, envMapIntensity: .45, ...(phys ? { sheen: .25, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: .6, clearcoat: .04, clearcoatRoughness: .5 } : {}) }),
-    face: mat({ color: 0xffffff, vertexColors: true, roughness: .5, envMapIntensity: .45, ...(phys ? { sheen: .3, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: .55, clearcoat: .06, clearcoatRoughness: .45 } : {}) }),
-    top: top === 'leather' ? mat({ color: spec.topColor, roughness: .46, metalness: 0, envMapIntensity: .55, ...(phys ? { clearcoat: .3, clearcoatRoughness: .42 } : {}) })
+    skin: mat({ color: spec.skin, roughness: .55, envMapIntensity: .45, ...(phys ? { sheen: .25, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: .6, ...cc({ clearcoat: .04, clearcoatRoughness: .5 }) } : {}) }),
+    face: mat({ color: 0xffffff, vertexColors: true, roughness: .5, envMapIntensity: .45, ...(phys ? { sheen: .3, sheenColor: new THREE.Color(0xff9a80), sheenRoughness: .55, ...cc({ clearcoat: .06, clearcoatRoughness: .45 }) } : {}) }),
+    top: top === 'leather' ? mat({ color: spec.topColor, roughness: .46, metalness: 0, envMapIntensity: .55, ...(phys ? { ...cc({ clearcoat: .3, clearcoatRoughness: .42 }) } : {}) })
       : mat({ color: spec.topColor, roughness: top === 'suit' || top === 'uniform' ? .62 : .9, envMapIntensity: .5, ...(phys && top !== 'suit' ? { sheen: .45, sheenColor: new THREE.Color(spec.topColor).offsetHSL(0, 0, .22), sheenRoughness: .9 } : {}) }),
     inner: mat({ color: spec.inner ?? 0x2a2a2e, roughness: .95, envMapIntensity: .4, ...(phys ? { sheen: .35, sheenColor: new THREE.Color(spec.inner ?? 0x2a2a2e).offsetHSL(0, 0, .2), sheenRoughness: .85 } : {}) }),
     tie: new THREE.MeshStandardMaterial({ color: spec.tie ?? 0x6a1010, roughness: .45 }),
     pants: mat({ color: spec.pants, roughness: .88, envMapIntensity: .45, ...(phys ? { sheen: .3, sheenColor: new THREE.Color(spec.pants).offsetHSL(0, 0, .16), sheenRoughness: .8 } : {}) }), // cloth sheen: soft grazing-angle glow
-    shoe: mat({ color: spec.shoe ?? 0x0c0c0e, roughness: .32, ...(phys ? { clearcoat: .6, clearcoatRoughness: .25 } : {}) }),
+    shoe: mat({ color: spec.shoe ?? 0x0c0c0e, roughness: .32, ...(phys ? { ...cc({ clearcoat: .6, clearcoatRoughness: .25 }) } : {}) }),
     sole: new THREE.MeshStandardMaterial({ color: spec.sole ?? 0x1e1e1e, roughness: .7 }),
     hair: mat({ color: spec.hair, roughness: .64, envMapIntensity: .4, ...(phys ? { sheen: .6, sheenColor: hairCol.clone().offsetHSL(0, 0, .18), sheenRoughness: .4 } : {}) }),
     facial: mat({ color: spec.facialColor ?? spec.hair, roughness: .7, ...(phys ? { sheen: .8, sheenColor: new THREE.Color(spec.facialColor ?? spec.hair), sheenRoughness: .4 } : {}) }),

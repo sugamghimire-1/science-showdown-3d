@@ -1,27 +1,55 @@
 // ===== 05b_props.js =====
 // ---------- props for specials & ultimates ----------
 const glowMat = (c, o = 1) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false, transparent: o < 1, opacity: o, blending: o < 1 ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: o >= 1 });
+// Props are spawned and dropped all fight long (scene.remove, never disposed), so every GPU resource they use is made ONCE and
+// shared: textures are cached by content, geometries are de-duplicated by shape. Materials stay per-instance (no GPU memory).
+const PROP_TEX = {}, PROP_GEO = new Map();
+function propTex(key, w, h, draw) { // cached canvas texture (not tied to an arena's lifetime)
+  let t = PROP_TEX[key]; if (t) return t;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.keep = true;
+  return (PROP_TEX[key] = t);
+}
 function textTex(text, w = 512, h = 256, fg = '#fff', bg = null, font = 'bold 120px Bangers, Impact, sans-serif') {
-  return canvasTex(w, h, (x) => { if (bg) { x.fillStyle = bg; x.fillRect(0, 0, w, h); } x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = fg; x.shadowColor = fg; x.shadowBlur = 20; x.fillText(text, w / 2, h / 2); });
+  return propTex(['txt', text, w, h, fg, bg, font].join('|'), w, h, (x) => { if (bg) { x.fillStyle = bg; x.fillRect(0, 0, w, h); } x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = fg; x.shadowColor = fg; x.shadowBlur = 20; x.fillText(text, w / 2, h / 2); });
+}
+// swap every geometry in a freshly built prop for the cached twin of the same shape (type + parameters + bounds + vertex count)
+const _pgBox = new THREE.Box3();
+function shareGeometry(root) {
+  root.traverse(o => {
+    const g = o.geometry; if (!o.isMesh || !g || g.userData.keep) return;
+    if (!g.boundingBox) g.computeBoundingBox(); _pgBox.copy(g.boundingBox);
+    let p = ''; try { p = JSON.stringify(g.parameters || {}); } catch (e) { return; }
+    const r = v => Math.round(v * 1e4), k = g.type + p + '|' + g.attributes.position.count + '|' + [_pgBox.min.x, _pgBox.min.y, _pgBox.min.z, _pgBox.max.x, _pgBox.max.y, _pgBox.max.z].map(r).join(',');
+    const hit = PROP_GEO.get(k);
+    if (hit) { o.geometry = hit; g.dispose(); } else { g.userData.keep = true; PROP_GEO.set(k, g); }
+  });
+  return root;
 }
 function textSprite(text, color = '#fff', scale = 1) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTex(text, 1024, 256, color), transparent: true, depthWrite: false, toneMapped: false }));
   s.scale.set(4 * scale, 1 * scale, 1); return s;
 }
+// lightning: every bolt has its own random tube. Bolts are dropped with scene.remove (sometimes inside a parent group), so each
+// frees its geometry when it is removed, and any bolt older than 3 s is freed anyway (three re-uploads it if it is still drawn)
+const BOLTS = [];
 function boltMesh(from, to, color = 0x9fd8ff, jag = .35) {
+  const now = performance.now(); while (BOLTS.length && now - BOLTS[0].t > 3000) BOLTS.shift().g.dispose();
   const pts = [], n = 10;
   for (let i = 0; i <= n; i++) { const p = new THREE.Vector3().lerpVectors(from, to, i / n); if (i > 0 && i < n) p.add(new THREE.Vector3(rand(-jag, jag), rand(-jag, jag) * .4, rand(-jag, jag))); pts.push(p); }
-  return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0), 24, .035, 5, false), glowMat(color));
+  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0), 20, .035, 5, false), m = new THREE.Mesh(g, glowMat(color));
+  BOLTS.push({ g, t: now }); m.addEventListener('removed', () => g.dispose());
+  return m;
 }
 const PROP_CACHE = {};
 function makeProp(type, scale = 1, color = 0xffffff) {
   const g = new THREE.Group(); let m;
   const S = std;
   switch (type) {
-    case 'gpu': return makeGPU(scale);
-    case 'chip': return makeChip();
-    case 'rocket': return makeRocket(scale);
-    case 'starship': return makeStarship();
+    case 'gpu': return shareGeometry(makeGPU(scale));
+    case 'chip': { const c = (PROP_TEX.chipTpl ||= makeChip()); const k = c.clone(); k.traverse(o => { if (o.isMesh) o.castShadow = true; }); return k; } // one shared die texture, not one per drop
+    case 'rocket': return shareGeometry(makeRocket(scale));
+    case 'starship': return shareGeometry(makeStarship());
     case 'apple': {
       g.add(new THREE.Mesh(new THREE.SphereGeometry(.12, 20, 16), S({ color: 0xd01818, roughness: .35 })));
       g.children[0].scale.set(1, .9, 1);
@@ -37,7 +65,7 @@ function makeProp(type, scale = 1, color = 0xffffff) {
       g.spin = 6; break;
     }
     case 'glitch': {
-      const t = canvasTex(64, 64, (x) => { for (let i = 0; i < 64; i++) { x.fillStyle = pick(['#38e1ff', '#000', '#ff3cff', '#fff', '#062030']); x.fillRect((i % 8) * 8, Math.floor(i / 8) * 8, 8, 8); } });
+      const t = propTex('p_glitch', 64, 64, (x) => { for (let i = 0; i < 64; i++) { x.fillStyle = pick(['#38e1ff', '#000', '#ff3cff', '#fff', '#062030']); x.fillRect((i % 8) * 8, Math.floor(i / 8) * 8, 8, 8); } });
       t.magFilter = THREE.NearestFilter;
       g.add(new THREE.Mesh(new THREE.BoxGeometry(.3, .3, .3), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }))); g.spin = 4; break;
     }
@@ -51,7 +79,7 @@ function makeProp(type, scale = 1, color = 0xffffff) {
       const sc = new THREE.Mesh(new THREE.PlaneGeometry(.08, .165), glowMat(0x6ab8ff)); sc.position.z = .007; g.add(sc); g.spin = 9; break;
     }
     case 'bluescreen': {
-      const t = canvasTex(512, 320, (x) => { x.fillStyle = '#1a5ad8'; x.fillRect(0, 0, 512, 320); x.fillStyle = '#fff'; x.font = 'bold 110px sans-serif'; x.fillText(':(', 40, 130); x.font = '26px sans-serif'; x.fillText('Your opponent ran into a problem', 40, 200); x.fillText('and needs to restart. 100% FROZEN', 40, 240); });
+      const t = propTex('p_bluescreen', 512, 320, (x) => { x.fillStyle = '#1a5ad8'; x.fillRect(0, 0, 512, 320); x.fillStyle = '#fff'; x.font = 'bold 110px sans-serif'; x.fillText(':(', 40, 130); x.font = '26px sans-serif'; x.fillText('Your opponent ran into a problem', 40, 200); x.fillText('and needs to restart. 100% FROZEN', 40, 240); });
       g.add(new THREE.Mesh(new THREE.PlaneGeometry(.7, .44), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide, toneMapped: false }))); g.face = true; break;
     }
     case 'bulb': {
@@ -61,7 +89,7 @@ function makeProp(type, scale = 1, color = 0xffffff) {
     }
     case 'ring': for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(.15 + i * .09, .015, 8, 30), glowMat(color)); r.rotation.y = Math.PI / 2; r.position.x = -i * .08; g.add(r); } break;
     case 'bubble': {
-      const t = canvasTex(512, 256, (x) => { x.fillStyle = '#fff'; x.beginPath(); x.roundRect(10, 10, 492, 180, 40); x.fill(); x.beginPath(); x.moveTo(80, 185); x.lineTo(50, 250); x.lineTo(140, 185); x.fill();
+      const t = propTex('p_bubble', 512, 256, (x) => { x.fillStyle = '#fff'; x.beginPath(); x.roundRect(10, 10, 492, 180, 40); x.fill(); x.beginPath(); x.moveTo(80, 185); x.lineTo(50, 250); x.lineTo(140, 185); x.fill();
         x.fillStyle = '#0a8a60'; x.font = 'bold 56px monospace'; x.fillText('> prompt_', 40, 120); });
       g.add(new THREE.Mesh(new THREE.PlaneGeometry(.6, .3), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, toneMapped: false }))); g.face = true; break;
     }
@@ -105,11 +133,11 @@ function makeProp(type, scale = 1, color = 0xffffff) {
       const d = new THREE.Mesh(new THREE.ConeGeometry(.3, .3, 20, 1, true), S({ color: 0xeeeeee, side: THREE.DoubleSide })); d.position.y = .45; g.add(d); break;
     }
     case 'money': {
-      const t = canvasTex(256, 128, (x) => { x.fillStyle = '#7fbf7a'; x.fillRect(0, 0, 256, 128); x.strokeStyle = '#2a5a2a'; x.lineWidth = 6; x.strokeRect(6, 6, 244, 116); x.fillStyle = '#1a4a1a'; x.font = 'bold 70px serif'; x.textAlign = 'center'; x.fillText('$100', 128, 90); });
+      const t = propTex('p_money', 256, 128, (x) => { x.fillStyle = '#7fbf7a'; x.fillRect(0, 0, 256, 128); x.strokeStyle = '#2a5a2a'; x.lineWidth = 6; x.strokeRect(6, 6, 244, 116); x.fillStyle = '#1a4a1a'; x.font = 'bold 70px serif'; x.textAlign = 'center'; x.fillText('$100', 128, 90); });
       g.add(new THREE.Mesh(new THREE.PlaneGeometry(.32, .16), new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: .8 }))); g.flutter = true; break;
     }
     case 'moneystack': {
-      const t = canvasTex(256, 128, (x) => { x.fillStyle = '#7fbf7a'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#1a4a1a'; x.font = 'bold 70px serif'; x.textAlign = 'center'; x.fillText('$$$', 128, 90); });
+      const t = propTex('p_moneystack', 256, 128, (x) => { x.fillStyle = '#7fbf7a'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#1a4a1a'; x.font = 'bold 70px serif'; x.textAlign = 'center'; x.fillText('$$$', 128, 90); });
       g.add(new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 1.2), new THREE.MeshStandardMaterial({ map: t, roughness: .8 }))); break;
     }
     case 'bug': {
@@ -119,7 +147,7 @@ function makeProp(type, scale = 1, color = 0xffffff) {
       g.buzz = true; break;
     }
     case 'frame': {
-      const t = canvasTex(512, 384, (x) => { const gr = x.createLinearGradient(0, 0, 0, 384); gr.addColorStop(0, '#5a7a9a'); gr.addColorStop(1, '#3a4a2a'); x.fillStyle = gr; x.fillRect(0, 0, 512, 384);
+      const t = propTex('p_frame', 512, 384, (x) => { const gr = x.createLinearGradient(0, 0, 0, 384); gr.addColorStop(0, '#5a7a9a'); gr.addColorStop(1, '#3a4a2a'); x.fillStyle = gr; x.fillRect(0, 0, 512, 384);
         x.fillStyle = '#3a2418'; x.beginPath(); x.ellipse(256, 230, 90, 140, 0, 0, Math.PI * 2); x.fill(); x.fillStyle = '#e0b890'; x.beginPath(); x.ellipse(256, 150, 55, 70, 0, 0, Math.PI * 2); x.fill();
         x.fillStyle = '#2a1810'; x.beginPath(); x.ellipse(256, 115, 62, 50, 0, Math.PI, 0); x.fill(); x.fillStyle = '#5a3a2a'; x.fillRect(236, 175, 40, 6); });
       g.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 1.5), new THREE.MeshStandardMaterial({ map: t, roughness: .7 })));
@@ -153,7 +181,7 @@ function makeProp(type, scale = 1, color = 0xffffff) {
       const hand = new THREE.Mesh(new THREE.CapsuleGeometry(.18, 1.6, 6, 12), black); hand.rotation.z = Math.PI / 2; hand.position.y = .7; g.add(hand); break;
     }
     case 'ball': {
-      const t = canvasTex(512, 256, (x) => { const cs = ['#e8453c', '#f9bb2d', '#3aa757', '#4285f4']; for (let i = 0; i < 4; i++) { x.fillStyle = cs[i]; x.fillRect(i * 128, 0, 128, 256); } });
+      const t = propTex('p_ball', 512, 256, (x) => { const cs = ['#e8453c', '#f9bb2d', '#3aa757', '#4285f4']; for (let i = 0; i < 4; i++) { x.fillStyle = cs[i]; x.fillRect(i * 128, 0, 128, 256); } });
       g.add(new THREE.Mesh(new THREE.SphereGeometry(.8, 32, 24), S({ map: t, roughness: .25, metalness: .2 })));
       g.add(new THREE.Mesh(new THREE.SphereGeometry(.84, 32, 24), glowMat(0xffffff, .12))); g.spin = 8; break;
     }
@@ -175,7 +203,7 @@ function makeProp(type, scale = 1, color = 0xffffff) {
   }
   g.scale.multiplyScalar(scale);
   g.traverse(o => { if (o.isMesh && !(o.material && o.material.toneMapped === false)) o.castShadow = true; });
-  return g;
+  return shareGeometry(g);
 }
 function animateProp(m, dt, t) {
   if (m.spin) m.rotation.y += m.spin * dt;

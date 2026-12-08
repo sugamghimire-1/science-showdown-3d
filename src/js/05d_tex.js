@@ -28,9 +28,11 @@ function texFrom(W, H, fill, srgb = true, rep = [1, 1]) {
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), img = x.createImageData(W, H), d = img.data;
   for (let y = 0, i = 0; y < H; y++) for (let xx = 0; xx < W; xx++, i += 4) { const p = fill(xx, y, y * W + xx); d[i] = p[0]; d[i + 1] = p[1]; d[i + 2] = p[2]; d[i + 3] = 255; }
   x.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = 8;
-  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = texAniso();
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.userData.keep = true; return t; // cached for the session
 }
+// anisotropic filtering costs texture bandwidth on integrated graphics: 2x on LOW, 4x on MEDIUM, 8x above
+const texAniso = () => GFX.level === 'low' ? 2 : GFX.level === 'medium' ? 4 : 8;
 // normal map from a height field (Sobel), tileable
 function heightNormal(h, W, H, strength, rep) {
   const at = (x, y) => h[((y + H) % H) * W + ((x + W) % W)];
@@ -58,6 +60,7 @@ function surface(key, W, H, rep, fn, nStrength = 2) {
 }
 // apply a surface to a standard material (respects the LOW preset: colour only)
 function withSurface(m, s, nScale = 1) {
+  const an = texAniso(); for (const t of [s.map, s.normalMap, s.roughnessMap]) if (t && t.anisotropy !== an) { t.anisotropy = an; t.needsUpdate = true; } // follows the quality level (re-upload only on a change)
   m.map = s.map; if (GFX.level !== 'low') { m.normalMap = s.normalMap; m.normalScale = new THREE.Vector2(nScale, nScale); m.roughnessMap = s.roughnessMap; m.roughness = 1; }
   m.needsUpdate = true; return m;
 }
@@ -74,9 +77,12 @@ function texConcrete(rep, tint = 0x8a8680, seed = 1, joints = 4) {
 }
 function texEpoxy(rep, tint = 0x6c747c, seed = 4) {
   { const e = texHit('epoxy' + tint, rep); if (e) return e; }
-  const W = 512, n = fbm(W, W, 3, 5, seed), fl = fbm(W, W, 48, 2, seed + 1), base = hexRGB(tint);
+  const W = 512, n = fbm(W, W, 3, 5, seed), fl = fbm(W, W, 48, 2, seed + 1), sc = fbm(W, W, 6, 3, seed + 2, 1, 9), base = hexRGB(tint);
+  // tyre arcs from test robots (tileable: circles centred inside the tile, wrapped)
+  const arcs = [[150, 210, 120], [380, 330, 150], [260, 60, 90]], tyre = (x, y) => { let k = 0; for (const [cx, cy, r] of arcs) { const dx = Math.min(Math.abs(x - cx), W - Math.abs(x - cx)), dy = Math.min(Math.abs(y - cy), W - Math.abs(y - cy)), d = Math.abs(Math.hypot(dx, dy) - r); if (d < 5) k = Math.max(k, (1 - d / 5) * .5); } return k; };
   return surface('epoxy' + tint, W, W, rep, (x, y, i) => {
-    return [mulRGB(base, .9 + n[i] * .14 + (fl[i] - .5) * .06), n[i] * .12 + fl[i] * .05, .3 + n[i] * .25];
+    const t = tyre(x, y) * clamp(n[i] * 1.6 - .2, 0, 1), s = clamp((sc[i] - .78) * 6, 0, 1) * .5;
+    return [mulRGB(base, .9 + n[i] * .14 + (fl[i] - .5) * .06 - t * .22 + s * .12), n[i] * .12 + fl[i] * .05 - s * .1, .3 + n[i] * .25 + t * .3 + s * .2];
   }, 1.5);
 }
 function texPlanks(rep, tint = 0x6a4a2c, seed = 9) {
@@ -136,16 +142,16 @@ function texGlassTower(seed = 51, tint = 0x6f8aa6) {
 }
 // sky dome with fbm clouds and a sun glow (canvas row 0 = zenith, middle = horizon)
 function cloudSky(o) {
-  const key = 'sky' + JSON.stringify(o); if (TEXLAB[key]) return TEXLAB[key];
-  const W = 1024, H = 512, n = fbm(W, H / 2, 6, 6, o.seed || 3, 1, 2.4), top = hexRGB(o.top), hor = hexRGB(o.horizon), gnd = hexRGB(o.ground ?? o.horizon), cl = hexRGB(o.cloud ?? 0xffffff), sh = hexRGB(o.cloudShade ?? 0x8a8a9a), sun = hexRGB(o.sun ?? 0xfff0d0);
-  const sx = (o.sunAz ?? .25) * W, sy = (o.sunEl ?? .42) * H;
+  const W = GFX.level === 'low' ? 512 : 1024, H = W / 2, key = 'sky' + W + JSON.stringify(o); if (TEXLAB[key]) return TEXLAB[key];
+  const n = fbm(W, H / 2, 6, 6, o.seed || 3, 1, 2.4), top = hexRGB(o.top), hor = hexRGB(o.horizon), gnd = hexRGB(o.ground ?? o.horizon), cl = hexRGB(o.cloud ?? 0xffffff), sh = hexRGB(o.cloudShade ?? 0x8a8a9a), sun = hexRGB(o.sun ?? 0xfff0d0);
+  const sx = (o.sunAz ?? .25) * W, sy = (o.sunEl ?? .42) * H, sz = W / 1024; // sun / cloud-light sizes were tuned for 1024 wide
   const t = texFrom(W, H, (x, y) => {
     if (y > H / 2) return mixRGB(hor, gnd, Math.min(1, (y - H / 2) / (H * .12)));
     const v = y / (H / 2); let c = mixRGB(top, hor, Math.pow(v, 2.2));
     const dx = Math.min(Math.abs(x - sx), W - Math.abs(x - sx)), d = Math.hypot(dx, (y - sy) * 1.6);
-    c = mixRGB(c, sun, clamp(Math.exp(-d / (o.sunSize ?? 60)) * 1.1, 0, 1) * .9 + Math.exp(-d / 260) * .25);
+    c = mixRGB(c, sun, clamp(Math.exp(-d / ((o.sunSize ?? 60) * sz)) * 1.1, 0, 1) * .9 + Math.exp(-d / (260 * sz)) * .25);
     const f = n[Math.min(H / 2 - 1, y) * W + x], cov = o.cover ?? .5, dens = clamp((f - (1 - cov)) * 3.2, 0, 1) * clamp((v - .08) * 4, 0, 1) * (1 - Math.pow(v, 6) * .6);
-    const lightSide = clamp(1 - d / 500, 0, 1), cc = mixRGB(sh, cl, clamp(f * 1.4 - .2 + lightSide * .4, 0, 1));
+    const lightSide = clamp(1 - d / (500 * sz), 0, 1), cc = mixRGB(sh, cl, clamp(f * 1.4 - .2 + lightSide * .4, 0, 1));
     return mixRGB(c, cc, dens * (o.cloudAlpha ?? .9));
   });
   return (TEXLAB[key] = t);

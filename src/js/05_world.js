@@ -1,7 +1,12 @@
 // ===== 05_world.js =====
 // ---------- renderer / scene ----------
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// LOW draws without anti-aliasing: no 4x MSAA colour+depth buffer (on integrated graphics that is ~30 MB of shared system RAM
+// and a resolve per frame). HIGH/ULTRA anti-alias in the post pass (FXAA); MEDIUM draws straight to the canvas and keeps MSAA.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: GFX.level !== 'low', powerPreference: 'high-performance', stencil: false });
+// window size cached on resize: reading innerWidth/innerHeight inside the frame can force a style/layout flush after HUD writes
+const VIEW = { w: innerWidth, h: innerHeight };
+addEventListener('resize', () => { VIEW.w = innerWidth; VIEW.h = innerHeight; });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -16,7 +21,9 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const baseEnv = pmrem.fromScene(new RoomEnvironment(), .04).texture; scene.environment = baseEnv;
 let stageEnvRT = null;
 // reflections + ambient light captured from the arena itself, so fighters and glossy floors pick up the stage's real colours
+let envLevelLow = null; // which kind of environment map is current (LOW uses the cheap shared room one)
 function stageEnvironment() {
+  envLevelLow = GFX.level === 'low';
   if (!stageGroup || GFX.level === 'low') { scene.environment = baseEnv; return; }
   const tmp = new THREE.Scene(); tmp.background = scene.background;
   const lights = [hemi, key, rimA, rimB], parents = lights.map(l => l.parent);
@@ -87,7 +94,7 @@ const PostFX = {
   update(dt, radialTarget = 0) {
     this.t += dt; this.ab *= Math.exp(-dt * 5); this.radial = lerp(this.radial, radialTarget, damp(6, dt));
     const u = this.pass.uniforms; u.time.value = this.t; u.ab.value = this.ab; u.radial.value = this.radial;
-    this.shT = Math.min(1, this.shT + dt / .38); const q = 1 - this.shT; u.shR.value = .02 + this.shT * .32; u.shA.value = this.shS * .02 * q * q; u.asp.value = innerWidth / innerHeight;
+    this.shT = Math.min(1, this.shT + dt / .38); const q = 1 - this.shT; u.shR.value = .02 + this.shT * .32; u.shA.value = this.shS * .02 * q * q; u.asp.value = VIEW.w / VIEW.h;
   },
 };
 PostFX.pass.material.toneMapped = false; // tone mapping is done inside the shader (merged OutputPass)
@@ -120,69 +127,115 @@ function setReflector(on) {
     if (stageCfg && stageCfg.floor) { stageCfg.floor.material.transparent = false; stageCfg.floor.material.opacity = 1; stageCfg.floor.material.needsUpdate = true; }
   }
 }
-// LOW: no shadows, no glow, lower resolution · MEDIUM: shadows · HIGH: soft shadows + glow + cinematic post · ULTRA: + mirror floors, sharper
+// LOW: no shadows, no glow, no MSAA, 2 fewer lights, 0.75x resolution · MEDIUM: 1024 PCF shadows at 30 Hz, MSAA, no post ·
+// HIGH: + half-res glow + cinematic post (FXAA) · ULTRA: + ambient occlusion, mirror floors, 2048 soft shadows, sharper
 // ---------- dynamic resolution: when the GPU gets busy the 3D image renders at a lower resolution (HUD and text stay sharp) ----------
 // driven by real GPU timings (EXT_disjoint_timer_query) when available, otherwise by missed frames
-const DRS = { scale: 1, ext: null, q: [], samples: [], cpu: [], cpuMs: 0, t: 0, last: 0, gpu: 0, miss: 0, frames: 0 };
+const DRS_MIN = .5;
+const DRS = { scale: 1, ext: null, q: [], free: [], samples: [], cpu: [], cpuMs: 0, t: 0, last: 0, gpu: 0, gpuBound: true, miss: 0, frames: 0 };
 try { DRS.ext = renderer.getContext().getExtension('EXT_disjoint_timer_query_webgl2'); } catch (e) { }
 function basePixelRatio() { const L = GFX.level; return L === 'low' ? Math.min(devicePixelRatio, 1) * .75 : L === 'medium' ? Math.min(devicePixelRatio, 1) : L === 'high' ? Math.min(devicePixelRatio, 1.75) : Math.min(devicePixelRatio, 2); }
 function renderScale() { return GFX.res === 'auto' ? DRS.scale : GFX.res / 100; }
 function applyResolution() {
   const pr = basePixelRatio() * renderScale();
-  renderer.setPixelRatio(pr); composer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(pr); composer.setPixelRatio(pr); renderer.setSize(VIEW.w, VIEW.h); composer.setSize(VIEW.w, VIEW.h);
 }
 function drsTarget() { const c = GFX.fpsCap; if (!c) return 60; return fpsUnlocked() ? c : Math.min(c, 60); } // the frame rate the auto resolution aims to hold
 function drsAdjust(now, heavy, light) { // heavy: over budget -> step down now; light: well under budget -> creep back up slowly
   let s = DRS.scale;
-  if (heavy) s = Math.max(.5, s * heavy); else if (light && s < 1 && now - DRS.last > 2500) s = Math.min(1, s + .05);
-  if (Math.abs(s - DRS.scale) >= .025) { DRS.scale = s; DRS.last = now; applyResolution(); }
+  if (heavy) s = Math.max(DRS_MIN, s * heavy); else if (light && s < 1 && now - DRS.last > 2500) s = Math.min(1, s + .05);
+  if (Math.abs(s - DRS.scale) >= .025 || (heavy && s === DRS_MIN && DRS.scale !== s)) { DRS.scale = s; DRS.last = now; applyResolution(); }
 }
+const _byNum = (a, b) => a - b;
 function drsPoll() {
   const gl = renderer.getContext(), ext = DRS.ext, now = performance.now();
   while (DRS.q.length && gl.getQueryParameter(DRS.q[0], gl.QUERY_RESULT_AVAILABLE)) {
-    const q = DRS.q.shift(), ns = gl.getQueryParameter(q, gl.QUERY_RESULT), bad = gl.getParameter(ext.GPU_DISJOINT_EXT); gl.deleteQuery(q);
+    const q = DRS.q.shift(), ns = gl.getQueryParameter(q, gl.QUERY_RESULT), bad = gl.getParameter(ext.GPU_DISJOINT_EXT); DRS.free.push(q); // queries are reused, not re-created every frame
     if (!bad && ns > 0) DRS.samples.push(ns / 1e6);
   }
   if (now - DRS.t < 500 || DRS.samples.length < 10) return;
-  DRS.t = now; const s = DRS.samples.sort((a, b) => a - b), p80 = s[Math.floor(s.length * .8)]; DRS.samples = []; DRS.gpu = p80;
-  const c = DRS.cpu.sort((a, b) => a - b), cp80 = c.length ? c[Math.floor(c.length * .8)] : 0; DRS.cpu = []; DRS.cpuMs = cp80;
-  if (GFX.res !== 'auto') return;
+  DRS.t = now; const s = DRS.samples.sort(_byNum), p80 = s[Math.floor(s.length * .8)]; s.length = 0; DRS.gpu = p80;
+  const c = DRS.cpu.sort(_byNum), cp80 = c.length ? c[Math.floor(c.length * .8)] : 0; c.length = 0; DRS.cpuMs = cp80;
   const budget = 1000 / drsTarget() * .78; // ~13 ms of GPU per 60 fps frame leaves room for the browser and the HUD
-  const gpuBound = p80 > cp80 * 1.2 + 1.5; // otherwise the timer is mostly waiting on draw-call submission: lower resolution would only blur the image
-  drsAdjust(now, p80 > budget && gpuBound ? Math.max(.8, Math.sqrt(budget / p80)) : 0, p80 < budget * .62 || !gpuBound);
+  const gpuBound = DRS.gpuBound = p80 > cp80 * 1.2 + 1.5; // otherwise the timer is mostly waiting on draw-call submission: lower resolution would only blur the image
+  if (GFX.res !== 'auto') return;
+  drsAdjust(now, p80 > budget && gpuBound ? Math.max(.75, Math.sqrt(budget / p80)) : 0, p80 < budget * .62 || !gpuBound);
 }
-function drsFrame(ms) { // fallback when GPU timers are unavailable: watch for missed frames
+function drsFrame(ms, now = performance.now()) { // called once per drawn frame by the main loop
+  if (!GOV.test) govFrame(ms, now);
   if (DRS.ext || GFX.res !== 'auto') return;
-  const iv = 1000 / drsTarget(); DRS.frames++; if (ms > iv * 1.4) DRS.miss++;
-  const now = performance.now(); if (now - DRS.t < 1000) return; DRS.t = now;
-  const r = DRS.miss / Math.max(1, DRS.frames); DRS.miss = 0; DRS.frames = 0;
-  drsAdjust(now, r > .12 ? .88 : 0, r === 0);
+  // fallback when GPU timers are unavailable: watch for missed frames (checked twice a second, bigger steps the worse it is).
+  // A miss is a frame that took ~2 refreshes: an FPS cap below the screen's rate (60 on 75 Hz) gives uneven 13/27 ms frames that are fine
+  const iv = 1000 / drsTarget(); if (ms > 250) return; DRS.frames++; if (ms > iv * 1.75) DRS.miss++;
+  if (now - DRS.t < 500 || DRS.frames < 15) return; DRS.t = now;
+  const r = DRS.miss / DRS.frames; DRS.miss = 0; DRS.frames = 0;
+  drsAdjust(now, r > .5 ? .75 : r > .25 ? .82 : r > .1 ? .9 : 0, r === 0);
+}
+// ---------- quality governor: if even the lowest dynamic resolution can't hold the target frame rate during a fight (or the
+// frame is CPU-bound, so resolution can't help), drop the graphics level one step, once per session. The new level's shaders are
+// compiled in the background first (parallel shader compile), so the switch itself doesn't freeze the fight.
+// Judged per second of fight: delivered frame rate under 90% of the target, or more than 10% of frames taking two refreshes.
+const GOV = { done: false, n: 0, hitch: 0, bad: 0, t: 0, test: false, log: [] };
+function govFrame(ms, now, G = window.Game) {
+  if (GOV.done || GFX.res !== 'auto' || GFX.level === 'low') return;
+  if (!G || G.screen !== 'fight' || G.paused || document.hidden || ms > 250) { GOV.n = GOV.hitch = GOV.bad = 0; GOV.t = now; return; } // menus, pauses, loading hitches don't count
+  GOV.n++; const tgt = drsTarget(); if (ms > 1000 / tgt * 1.75) GOV.hitch++;
+  const el = now - GOV.t; if (el < 1000) return;
+  const fps = GOV.n * 1000 / el, slow = fps < tgt * .9 || GOV.hitch > GOV.n * .1; GOV.n = GOV.hitch = 0; GOV.t = now;
+  const budget = 1000 / tgt * .78; // resolution can't help any more: already at the floor, or the GPU isn't what's slow (CPU-bound)
+  const stuck = DRS.scale <= DRS_MIN + .01 || !!(DRS.ext && DRS.gpu > 0 && (!DRS.gpuBound || DRS.gpu < budget * .85));
+  GOV.bad = slow && stuck ? GOV.bad + 1 : 0;
+  if (GOV.test) GOV.log.push(Math.round(fps) + (slow ? 's' : '') + (stuck ? 'x' : ''));
+  if (GOV.bad >= 3) govStepDown(); // ~3 s of a fight the dynamic resolution couldn't rescue
+}
+window.__perf = { DRS, GOV, HW, drsFrame, govFrame, govStepDown: () => govStepDown(), get level() { return GFX.level; } }; // diagnostics / perf tests
+async function govStepDown() {
+  GOV.done = true;
+  const from = GFX.level, to = { ultra: 'high', high: 'medium', medium: 'low' }[from]; if (!to) return;
+  if (!GOV.test) window.Game?.callout?.('GRAPHICS → ' + to.toUpperCase() + ' FOR SMOOTHER PLAY', 0, THEME.muted, 2.2); // small one-time note
+  console.info('[graphics] ' + from.toUpperCase() + " can't hold " + drsTarget() + ' fps here (resolution ' + Math.round(renderScale() * 100) + '%, GPU ' + DRS.gpu.toFixed(1) + ' ms, CPU-bound: ' + !DRS.gpuBound + ') - switching to ' + to.toUpperCase() + ' for this session');
+  try {
+    gfxState(to); // build the new level's programs while the old ones keep drawing (both stay cached on each material)
+    const prev = renderer.getRenderTarget(); let p = null;
+    try { if (to === 'high' || to === 'ultra') renderer.setRenderTarget(composer.readBuffer); p = renderer.compileAsync ? renderer.compileAsync(scene, camera) : (renderer.compile(scene, camera), null); }
+    finally { renderer.setRenderTarget(prev); gfxState(from); }
+    if (p) await Promise.race([p.catch(() => { }), new Promise(r => setTimeout(r, 5000))]);
+  } catch (e) { }
+  if (GFX.level !== from) return; // the player picked a level in the meantime
+  gfxGov = { from, to }; GFX.level = to; gfxSysLevel = GFX.levelBy === 'user' ? gfxSysLevel : to;
+  DRS.scale = Math.max(DRS.scale, .85); applyGfx();
+  try { window.Game && window.Game.warmGhosts && window.Game.warmGhosts(); } catch (e) { }
+}
+// everything about a level that changes shader programs: shadow map on/off/type/size and the light count
+function gfxState(L) {
+  const sh = L !== 'low', size = L === 'ultra' ? 2048 : 1024, stype = L === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = L !== 'medium'; renderer.shadowMap.needsUpdate = true;
+  key.shadow.radius = L === 'ultra' ? 1 : 2.2; // soft PCF edge without the PCFSoft cost
+  flashLight.visible = stagePt.visible = L !== 'low'; // LOW: hit flashes and the arena's accent point light are skipped (2 fewer lights per pixel)
+  if (renderer.shadowMap.enabled !== sh || key.shadow.mapSize.x !== size || renderer.shadowMap.type !== stype) {
+    renderer.shadowMap.enabled = sh; renderer.shadowMap.type = stype;
+    if (key.shadow.mapSize.x !== size) { key.shadow.mapSize.set(size, size); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
+    scene.traverse(o => { const m = o.material; if (!m) return; if (Array.isArray(m)) for (const x of m) x.needsUpdate = true; else m.needsUpdate = true; });
+  }
 }
 function applyGfx() {
   const L = GFX.level;
   setReflector(false); setReflector(L === 'ultra'); setGTAO(L === 'ultra'); // AO costs 3-5 ms: ULTRA only so High stays smooth on laptops
-  if (stageGroup) stageEnvironment();
+  if (stageGroup && envLevelLow !== (L === 'low')) stageEnvironment(); // the arena's light probe only changes between LOW and the rest
   applyResolution();
-  const sh = L !== 'low'; renderer.shadowMap.autoUpdate = L !== 'medium'; renderer.shadowMap.needsUpdate = true;
-  const size = L === 'ultra' ? 2048 : 1024, stype = L === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-  key.shadow.radius = L === 'ultra' ? 1 : 2.2; // soft PCF edge without the PCFSoft cost
-  if (renderer.shadowMap.enabled !== sh || key.shadow.mapSize.x !== size || renderer.shadowMap.type !== stype) {
-    renderer.shadowMap.enabled = sh; renderer.shadowMap.type = stype;
-    key.shadow.mapSize.set(size, size); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; }
-    scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
-  }
+  gfxState(L);
 }
 let _shF = 0;
 function renderFrame() {
   const ext = DRS.ext, gl = ext && renderer.getContext(); let q = null;
-  if (ext && DRS.q.length < 4) { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }
+  if (ext && DRS.q.length < 4) { q = DRS.free.pop() || gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }
   const t0 = performance.now();
   if (!renderer.shadowMap.autoUpdate && (++_shF & 1)) renderer.shadowMap.needsUpdate = true; // MEDIUM: shadow map refreshed at 30 Hz
-  if (GFX.level === 'high' || GFX.level === 'ultra') { const u = PostFX.pass.uniforms, pr = renderer.getPixelRatio(); u.uExposure.value = renderer.toneMappingExposure; u.rp.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); composer.render(); } else renderer.render(scene, camera);
+  if (GFX.level === 'high' || GFX.level === 'ultra') { const u = PostFX.pass.uniforms, pr = renderer.getPixelRatio(); u.uExposure.value = renderer.toneMappingExposure; u.rp.value.set(1 / (VIEW.w * pr), 1 / (VIEW.h * pr)); composer.render(); } else renderer.render(scene, camera);
   if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); DRS.q.push(q); DRS.cpu.push(performance.now() - t0); }
   if (ext) drsPoll();
 }
-const _fxc = new THREE.Color(); // scratch colour (no per-frame allocation)
+const _fxc = new THREE.Color(), _fxc2 = new THREE.Color(); // scratch colours (no per-frame allocation)
 // ambient particles per stage (embers, data sparks, dust, cosmic swirl)
 function ambientFX(fx, dt, t) {
   const a = stageCfg && stageCfg.ambient; if (!a || dt <= 0) return;
@@ -231,8 +284,9 @@ function contactShadows(fs) {
 // ---------- canvas texture helpers ----------
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = GFX.level === 'low' ? 2 : GFX.level === 'medium' ? 4 : 8; // (texture bandwidth on integrated graphics)
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+  if (stageTexs) stageTexs.push(t); // made while an arena builds: freed with that arena
   return t;
 }
 function gradientSky(stops) {
@@ -253,12 +307,14 @@ const STAGES = [
   { name: 'MARS COLONY', song: 2, build: buildMars },
   { name: 'EVENT HORIZON', song: 3, build: buildEventHorizon },
 ];
-let stageGroup = null, stageUpdate = null, stageCfg = null;
+let stageGroup = null, stageUpdate = null, stageCfg = null, stageTexs = null;
 function loadStage(i) {
   setReflector(false);
   if (stageGroup) { scene.remove(stageGroup); disposeStage(stageGroup); }
   ARENA.fx = []; ARENA.hype = 0;
-  const s = STAGES[i].build(); stageGroup = s.group; stageCfg = s; stageUpdate = s.update || null; dressStage(s); scene.add(stageGroup);
+  stageTexs = []; let s;
+  try { s = STAGES[i].build(); dressStage(s); } finally { if (s) s.group.userData.ownTex = stageTexs; stageTexs = null; }
+  stageGroup = s.group; stageCfg = s; stageUpdate = s.update || null; scene.add(stageGroup);
   setReflector(GFX.level === 'ultra');
   if (s.fog && s.fog.isFogExp2) { const d = s.fog.density; s.fog = new THREE.Fog(s.fog.color, .35 / d, 1.9 / d); } // linear fog everywhere: one shader variant
   scene.fog = s.fog || new THREE.Fog(0x000000, 400, 600); scene.background = s.bg || null;
@@ -278,7 +334,12 @@ function shadowReceivers(g) {
     const bs = o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere; if (!bs) return;
     if (!_rcvBox.intersectsSphere(_rcvS.copy(bs).applyMatrix4(o.matrixWorld))) o.receiveShadow = false; });
 }
-function disposeStage(g) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } // materials + textures stay cached: the loading screen pre-warms every arena's shaders/textures once
+// geometry and the arena's own canvas textures (built fresh on every visit) are freed, so RAM / VRAM stay flat across arena switches.
+// Materials are left alone: disposing them would release their shader programs and the next visit would compile them again.
+function disposeStage(g) {
+  g.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  for (const t of g.userData.ownTex || []) t.dispose(); g.userData.ownTex = null;
+}
 function floorRing(group, color, r = 13.5) {
   const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + .08, 96), new THREE.MeshBasicMaterial({ color, toneMapped: false, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = .012; group.add(ring);
@@ -378,7 +439,7 @@ function buildLaunchpad() {
   const fog = new THREE.Fog(0x3a2a40, 30, 170);
   return { group: g, fog, hemi: [0xffb08a, 0x2a2440, .3], key: 0xffd2a8, keyI: 1.7, rim: [0x6a8cff, 0xff8a3a], rimI: 1.2, bloom: .35, exposure: .78,
     floor, reflect: .9, ambient: { kind: 'drift', color: 0xff8a40, rate: 16 },
-    update(t) { const on = (t % 1.2) < .6; for (const l of redL) l.visible = on; beams.forEach((b, i) => { b.rotation.z = Math.sin(t * .5 + i * 2) * .6 + (i ? -.5 : .5); b.rotation.x = .9 + Math.sin(t * .37 + i) * .2; }); } };
+    update(t) { const on = (t % 1.2) < .6; for (const l of redL) l.visible = on; for (let i = 0; i < beams.length; i++) { const b = beams[i]; b.rotation.z = Math.sin(t * .5 + i * 2) * .6 + (i ? -.5 : .5); b.rotation.x = .9 + Math.sin(t * .37 + i) * .2; } } };
 }
 
 function buildMars() {
@@ -517,7 +578,7 @@ function buildEventHorizon() {
   const fog = new THREE.FogExp2(0x07031a, .006);
   return { group: g, fog, bg: new THREE.Color(0x020008), hemi: [0x9a8aff, 0x10081a, .55], key: 0xe8e0ff, keyI: 2.2, rim: [0xb07aff, 0x35d8ff], rimI: 1.6, bloom: .85, exposure: 1.0,
     floor, reflect: .72, ambient: { kind: 'swirl', color: 0xc09aff, rate: 26 },
-    update(t) { pylons.forEach((o, i) => o.scale.setScalar(1 + Math.sin(t * 3 + i) * .15));
+    update(t) { for (let i = 0; i < pylons.length; i++) pylons[i].scale.setScalar(1 + Math.sin(t * 3 + i) * .15);
       for (const r of rocks) { r.userData.a += r.userData.s * .02; r.rotation.x += .003; r.rotation.y += .002; r.position.x = Math.cos(r.userData.a) * r.userData.d; r.position.z = Math.sin(r.userData.a) * r.userData.d * .6 - 40; r.position.y = r.userData.y + Math.sin(t + r.userData.d) * .5; } } };
 }
 
@@ -617,7 +678,7 @@ class FX {
     for (let i = 0; i < 18 * amt; i++) this.p.emit(x + rand(-.3, .3), .05, rand(-.3, .3), rand(-2, 2), rand(.3, 1.4), rand(-1.5, 1.5), rand(.4, .9), .12, .5 * amt, .35, .3, .26, 1, 2.5);
   }
   flame(hand, face, col) {
-    const cc = col ? new THREE.Color(col) : null;
+    const cc = col ? _fxc2.set(col) : null;
     for (let i = 0; i < 7; i++) {
       const sp = rand(5, 8), c = Math.random();
       if (cc && col !== 0xff7a20) this.p.emit(hand.x + face * .1, hand.y, hand.z, face * sp + rand(-.5, .5), rand(-.6, .9), rand(-.6, .6), rand(.22, .34), .08, rand(.35, .6), c < .3 ? 1 : cc.r, c < .3 ? 1 : cc.g, c < .3 ? 1 : cc.b, -2, 1.2);
@@ -665,11 +726,20 @@ class FX {
     flashLight.intensity *= Math.exp(-dt * 9);
     for (const b of this.bursts) if (b.s.visible) { b.t += dt; const u = b.t / b.life; if (u >= 1) { b.s.visible = false; continue; } b.s.scale.setScalar(b.size * (.5 + u * 1.1)); b.s.material.opacity = 1 - u * u; }
     if (this.cracks) for (const d of this.cracks) if (d.life > 0) { d.life -= dt; d.m.material.opacity = Math.min(1, d.life); if (d.life <= 0) d.m.visible = false; }
-    if (this.ghosts) { for (const g of this.ghosts) { g.life -= dt; g.mat.opacity = Math.max(0, g.life / .45 * .5); g.m.position.y += dt * .3; if (g.life <= 0) scene.remove(g.m); } this.ghosts = this.ghosts.filter(g => g.life > 0); }
+    if (this.ghosts) for (let i = this.ghosts.length - 1; i >= 0; i--) { const g = this.ghosts[i]; g.life -= dt; g.mat.opacity = Math.max(0, g.life / .45 * .5); g.m.position.y += dt * .3; if (g.life <= 0) { scene.remove(g.m); this.ghosts.splice(i, 1); } }
   }
 }
 
 // ---------- props: projectiles & ultimate objects ----------
+// these are rebuilt for every special / ultimate and dropped with scene.remove: their geometry is swapped for one shared copy per
+// part (marked keep, so disposeTree leaves it alone), otherwise every ultimate left ~100 GPU buffers behind for the rest of the session
+const _propGeo = {};
+function keepGeos(key, root) {
+  const list = _propGeo[key] || (_propGeo[key] = []); let i = 0;
+  root.traverse(o => { if (!o.isMesh || !o.geometry) return; const c = list[i]; if (c) { if (c !== o.geometry) { o.geometry.dispose(); o.geometry = c; } } else { o.geometry.userData.keep = true; list[i] = o.geometry; } i++; });
+  return root;
+}
+let _chipTex = null;
 function makeGPU(scale = 1) {
   const g = new THREE.Group();
   const pcb = new THREE.Mesh(new THREE.BoxGeometry(.42, .04, .2), std({ color: 0x1b2a1e, roughness: .4, metalness: .5, emissive: 0x6dff4a, emissiveIntensity: .25 }));
@@ -684,7 +754,7 @@ function makeGPU(scale = 1) {
     g.add(fan); g.fans.push(fan);
   }
   g.scale.setScalar(scale); g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return g;
+  return keepGeos('gpu', g);
 }
 function makeRocket(scale = 1) {
   const g = new THREE.Group(), white = std({ color: 0xf2f2f2, roughness: .3, metalness: .4 });
@@ -693,16 +763,17 @@ function makeRocket(scale = 1) {
   for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.BoxGeometry(.1, .004, .07), std({ color: 0x222 })); f.position.x = -.14; f.rotation.x = i * Math.PI / 4 * 2; f.position.y = 0; g.add(f); }
   const flame = new THREE.Mesh(new THREE.ConeGeometry(.05, .26, 12), new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false, transparent: true, opacity: .9, blending: THREE.AdditiveBlending }));
   flame.rotation.z = Math.PI / 2; flame.position.x = -.31; g.add(flame); g.flame = flame;
-  g.scale.setScalar(scale); return g;
+  g.scale.setScalar(scale); return keepGeos('rocket', g);
 }
 function makeChip() {
   const g = new THREE.Group();
-  const die = canvasTex(512, 512, (x, w, h) => {
+  const own = stageTexs; stageTexs = null; // one shared die texture for every chip (not tied to an arena)
+  const die = _chipTex || (_chipTex = canvasTex(512, 512, (x, w, h) => {
     x.fillStyle = '#121418'; x.fillRect(0, 0, w, h);
     x.strokeStyle = '#6dff4a'; x.lineWidth = 3; for (let i = 0; i < 26; i++) { x.beginPath(); const a = rand(w), b = rand(h); x.moveTo(a, b); x.lineTo(a + rand(-200, 200), b); x.lineTo(a + rand(-200, 200), b + rand(-200, 200)); x.stroke(); }
     x.fillStyle = '#1e2a20'; x.fillRect(120, 120, 272, 272); x.strokeRect(120, 120, 272, 272);
     x.font = 'bold 72px Oswald, sans-serif'; x.fillStyle = '#6dff4a'; x.textAlign = 'center'; x.fillText('AI-9000', 256, 270); x.font = '28px Oswald'; x.fillText('TENSOR CORE', 256, 320);
-  });
+  })); stageTexs = own;
   const top = new THREE.Mesh(new THREE.BoxGeometry(2.4, .3, 2.4), [std({ color: 0x18181c, metalness: .7, roughness: .3 }), std({ color: 0x18181c, metalness: .7, roughness: .3 }), std({ map: die, emissive: 0xffffff, emissiveMap: die, emissiveIntensity: 1.4 }), std({ color: 0x18181c }), std({ color: 0x18181c, metalness: .7, roughness: .3 }), std({ color: 0x18181c, metalness: .7, roughness: .3 })]);
   g.add(top);
   const gold = std({ color: 0xffc040, metalness: 1, roughness: .25 });
@@ -711,7 +782,7 @@ function makeChip() {
     const p2 = new THREE.Mesh(new THREE.BoxGeometry(.3, .05, .08), gold); p2.position.set(s * 1.32, -.12, -1.05 + i * .19); g.add(p2);
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return g;
+  return keepGeos('chip', g);
 }
 function makeStarship() {
   const g = new THREE.Group(), steel = std({ color: 0xd4d7dd, metalness: 1, roughness: .2 });
@@ -722,6 +793,6 @@ function makeStarship() {
   const glow = new THREE.Mesh(new THREE.CylinderGeometry(.6, .3, 1.6, 20), new THREE.MeshBasicMaterial({ color: 0x9fd0ff, toneMapped: false, transparent: true, opacity: .8, blending: THREE.AdditiveBlending }));
   glow.position.y = -3.8; g.add(glow); g.glow = glow;
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return g;
+  return keepGeos('starship', g);
 }
 

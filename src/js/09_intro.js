@@ -5,7 +5,7 @@ const FONT_URL = './three/examples/fonts/helvetiker_bold.typeface.json';
 // single-file build embeds the font JSON (no network, no file access)
 const loadFont = (url, cb, p, e) => window.__FONT_JSON ? setTimeout(() => cb(new FontLoader().parse(window.__FONT_JSON))) : new FontLoader().load(url, cb, p, e);
 const _im = new THREE.Matrix4(), _iq0 = new THREE.Quaternion(), _is = new THREE.Vector3(), _ip = new THREE.Vector3(), _ic = new THREE.Color();
-const _iv = new THREE.Vector3(), _icols = [0x38e1ff, 0xffd23f], _icolsF = [0x38e1ff, 0xffd23f, 0xff5a3c, 0xb48aff].map(c => new THREE.Color(c));
+const _iv = new THREE.Vector3(), _icols = [themeHex('accent'), themeHex('silver')], _icolsF = [themeHex('accent'), themeHex('silver'), themeHex('energy'), themeHex('p1')].map(c => new THREE.Color(c));
 let _fadeOn = null; const $ifade = (on) => { on = !!on; if (on === _fadeOn) return; _fadeOn = on; document.getElementById('ifade')?.classList.toggle('on', on); };
 let _brandOn = null; const $brand = (on) => { on = !!on; if (on === _brandOn) return; _brandOn = on; document.querySelector('#introUI .brand')?.classList.toggle('on', on); };
 const Intro = {
@@ -20,7 +20,7 @@ const Intro = {
     g.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xdfe8ff, size: 1.3, sizeAttenuation: false, toneMapped: false })));
     // warp tunnel: glowing equations + speed streaks
     const eqs = ['E = mc²', 'F = ma', '∇·E = ρ/ε₀', 'iħ ∂ψ/∂t = Ĥψ', 'λ = h/p', 'Σ', '∫ f(x) dx', '01001011', 'e^{iπ}+1=0', 'PV = nRT', 'ΔS ≥ 0', 'c = 299 792 458', 'GPU', '>> RUN', 'F = G·m₁m₂/r²', 'a² + b² = c²'];
-    const cols = ['#38e1ff', '#ffd23f', '#ff5a3c', '#b48aff', '#7dff4a', '#ffffff'];
+    const cols = [THEME.accent, THEME.silver, THEME.energy, THEME.p2, THEME.p1, '#ffffff'];
     this.tunnel = new THREE.Group(); g.add(this.tunnel);
     // equations: ONE instanced draw from a white-glyph atlas, tinted per instance (was 110 sprites / up to 48 textures)
     const CW = 512, CH = 128, AC = 2, AR = Math.ceil(eqs.length / AC);
@@ -44,7 +44,7 @@ const Intro = {
     // speed streaks: ONE instanced draw (was 160 meshes), stretched per instance as the warp accelerates
     const NS = 160; this.streakData = new Float32Array(NS * 4); this.stretch = 0;
     this.streakMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(.02, .02, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), NS);
-    for (let i = 0; i < NS; i++) { const a = rand(Math.PI * 2), r = rand(1.2, 7); this.streakData.set([Math.cos(a) * r, Math.sin(a) * r, -rand(0, 170), rand(2, 7)], i * 4); this.streakMesh.setColorAt(i, _ic.set(pick([0x38e1ff, 0xffffff, 0xb48aff, 0xffd23f]))); }
+    for (let i = 0; i < NS; i++) { const a = rand(Math.PI * 2), r = rand(1.2, 7); this.streakData.set([Math.cos(a) * r, Math.sin(a) * r, -rand(0, 170), rand(2, 7)], i * 4); this.streakMesh.setColorAt(i, _ic.set(pick([themeHex('accent'), 0xffffff, themeHex('silver'), themeHex('energy')]))); }
     this.streakMesh.frustumCulled = false; this.tunnel.add(this.streakMesh); this.setStretch(1); this.makeRings();
     // silhouettes lit by lightning
     this.sil = new THREE.Group(); this.sil.position.z = -175; g.add(this.sil);
@@ -60,29 +60,29 @@ const Intro = {
     const shaft = canvasTex(64, 256, (x) => { const gr = x.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 256);
       const h = x.createLinearGradient(0, 0, 64, 0); h.addColorStop(0, 'rgba(0,0,0,1)'); h.addColorStop(.5, 'rgba(0,0,0,0)'); h.addColorStop(1, 'rgba(0,0,0,1)'); x.globalCompositeOperation = 'destination-out'; x.fillStyle = h; x.fillRect(0, 0, 64, 256); });
     this.shafts = [];
-    [[-4.2, 0x38e1ff, .35], [-1.4, 0xb48aff, -.12], [1.6, 0xffd23f, .15], [4.4, 0xff5a3c, -.3]].forEach(([x, c, r]) => {
+    [[-4.2, themeHex('accent'), .35], [-1.4, themeHex('silver'), -.12], [1.6, themeHex('energy'), .15], [4.4, themeHex('p1'), -.3]].forEach(([x, c, r]) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 14), new THREE.MeshBasicMaterial({ map: shaft, color: c, transparent: true, opacity: .0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
       m.position.set(x, 5, -4); m.rotation.z = r; this.sil.add(m); this.shafts.push(m);
     });
     const sheen = new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.MeshStandardMaterial({ color: 0x05060a, roughness: .18, metalness: .9, envMapIntensity: .25 }));
     sheen.rotation.x = -Math.PI / 2; sheen.position.y = .002; this.sil.add(sheen);
     // anamorphic flare for the logo slam
-    this.flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(256, 32, (x) => { x.clearRect(0, 0, 256, 32); x.save(); x.scale(1, 32 / 256); const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.12, 'rgba(190,230,255,.55)'); gr.addColorStop(.45, 'rgba(120,180,255,.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 256, 256); x.restore(); }),
-      color: 0xbfe6ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false, opacity: 0 }));
+    this.flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(256, 32, (x) => { x.clearRect(0, 0, 256, 32); x.save(); x.scale(1, 32 / 256); const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.12, 'rgba(255,226,214,.55)'); gr.addColorStop(.45, 'rgba(230,110,120,.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 256, 256); x.restore(); }),
+      color: 0xf6e8de, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false, opacity: 0 }));
     this.flare.scale.set(30, 1.2, 1); this.flare.position.set(0, 2.9, -7.6); this.flare.renderOrder = 12; g.add(this.flare); this.flareT = 0;
-    this.rimL = new THREE.PointLight(0x38e1ff, 0, 30, 1.5); this.rimL.position.set(-3, 4, -180); g.add(this.rimL);
-    this.rimR = new THREE.PointLight(0xff5a3c, 0, 30, 1.5); this.rimR.position.set(3, 4, -180); g.add(this.rimR);
+    this.rimL = new THREE.PointLight(themeHex('accent'), 0, 30, 1.5); this.rimL.position.set(-3, 4, -180); g.add(this.rimL);
+    this.rimR = new THREE.PointLight(themeHex('silver'), 0, 30, 1.5); this.rimR.position.set(3, 4, -180); g.add(this.rimR);
     this.bolts = [];
     // black hole
     this.bh = makeProp('blackhole', 1, 0xffa040); this.bh.position.set(0, 4, -40); this.bh.scale.setScalar(.01); g.add(this.bh);
-    this.bhGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, (x) => { const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(190,150,255,.75)'); gr.addColorStop(.4, 'rgba(140,60,255,.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); }),
+    this.bhGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, (x) => { const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,190,180,.7)'); gr.addColorStop(.4, 'rgba(215,38,61,.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); }),
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); this.bhGlow.scale.setScalar(.01); this.bhGlow.position.copy(this.bh.position); g.add(this.bhGlow);
     this.rings = [];
     // logo (3D text if the font loads, otherwise a glowing sprite)
     this.logo = new THREE.Group(); this.logo.position.set(0, 2.9, -8); this.logo.visible = false; g.add(this.logo);
-    const gold = new THREE.MeshStandardMaterial({ color: 0xffb428, metalness: .95, roughness: .22, emissive: 0x3a1800, emissiveIntensity: .6 });
-    const steel = new THREE.MeshStandardMaterial({ color: 0xbfd8ff, metalness: 1, roughness: .18, emissive: 0x0a1a3a, emissiveIntensity: .8 });
-    const edge = glowMat(0xffe9a0);
+    const gold = new THREE.MeshStandardMaterial({ color: themeHex('accent'), metalness: .75, roughness: .28, emissive: 0x3a0610, emissiveIntensity: .7 }); // "SHOWDOWN": crimson
+    const steel = new THREE.MeshStandardMaterial({ color: themeHex('silver'), metalness: 1, roughness: .2, emissive: 0x1a1418, emissiveIntensity: .6 }); // "SCIENCE": warm steel
+    const edge = glowMat(themeHex('silver'));
     loadFont(FONT_URL, (font) => {
       const mk = (txt, size, mat, y) => {
         const geo = new TextGeometry(txt, { font, size, height: size * .32, curveSegments: 6, bevelEnabled: true, bevelThickness: size * .06, bevelSize: size * .04, bevelSegments: 3 });
@@ -91,10 +91,10 @@ const Intro = {
       };
       mk('SCIENCE', .62, steel, .55); mk('SHOWDOWN', .82, gold, -.45);
       const bar = new THREE.Mesh(new THREE.BoxGeometry(5.6, .05, .05), edge); bar.position.y = .38; this.logo.add(bar);
-    }, undefined, () => { const s = textSprite('SCIENCE SHOWDOWN', '#ffd23f', 1.8); this.logo.add(s); });
-    const sub = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTex(ROSTER.length + ' LEGENDS · ' + STAGES.length + ' ARENAS', 1024, 128, '#9fd8ff', null, 'bold 64px Rajdhani, Bahnschrift, sans-serif'), transparent: true, depthWrite: false, toneMapped: false }));
+    }, undefined, () => { const s = textSprite('SCIENCE SHOWDOWN', THEME.accent, 1.8); this.logo.add(s); });
+    const sub = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTex(ROSTER.length + ' FIGHTERS, ' + STAGES.length + ' ARENAS', 1024, 128, THEME.muted, null, 'bold 64px Rajdhani, Bahnschrift, sans-serif'), transparent: true, depthWrite: false, toneMapped: false }));
     sub.scale.set(4.4, .55, 1); sub.position.y = -1.05; this.logo.add(sub);
-    this.logoLight = new THREE.PointLight(0xffd080, 0, 20, 1.5); this.logoLight.position.set(0, 3, -4); g.add(this.logoLight);
+    this.logoLight = new THREE.PointLight(0xffd6c8, 0, 20, 1.5); this.logoLight.position.set(0, 3, -4); g.add(this.logoLight);
   },
   start() {
     this.build(); this.on = true; this.cinematic = true; this.waiting = false; this.t = 0; this.events = new Set(); Audio.unlock();
@@ -117,7 +117,7 @@ const Intro = {
   },
   leave() { $brand(false); $ifade(false); if (!this.on) return; this.on = false; this.cinematic = false; this.waiting = false; this.show(false); $('introUI').classList.remove('on'); },
   anyKey() {
-    if (this.cinematic && this.t < this.logoT) { this.t = this.logoT - .05; this.events = new Set(['a', 'b', 'c', 'd', 'e']); return; } // skip to the logo slam
+    if (this.cinematic && this.t < this.logoT) { this.t = this.logoT - .05; this.events = new Set(['a', 'b', 'c', 'd', 'e']); this.tunnel.visible = false; this.sil.visible = false; $ifade(false); return; } // skip to the logo slam (the skipped beats would have hidden these)
     if (this.waiting) { this.waiting = false; Audio.ok(); Menu.show('title'); }
   },
   once(id, at) { if (this.t >= at && !this.events.has(id)) { this.events.add(id); return true; } return false; },
@@ -189,10 +189,10 @@ const Intro = {
   },
   strike(soft) {
     const x = rand(-5, 5), base = soft ? -14 : -178;
-    const m = boltMesh(new THREE.Vector3(x, 14, base - 4), new THREE.Vector3(x + rand(-2, 2), soft ? -1 : 0, base), pick([0xbfe6ff, 0xd8c0ff]), .9);
+    const m = boltMesh(new THREE.Vector3(x, 14, base - 4), new THREE.Vector3(x + rand(-2, 2), soft ? -1 : 0, base), pick([0xf3efe8, 0xffc4cc]), .9);
     this.group.add(m); this.bolts.push({ m, life: .12 });
     if (!soft) { this.rimL.intensity = rand(30, 60); this.rimR.intensity = rand(30, 60); game.flash(.35); Audio.boom(.7); Audio.crackle(); }
-    else { game.fx.light(new THREE.Vector3(x, 4, base), 0xbfe6ff, 6); Audio.crackle(); }
+    else { game.fx.light(new THREE.Vector3(x, 4, base), 0xf3efe8, 6); Audio.crackle(); }
   },
   setStretch(k) { // per-instance z scale of the warp streaks (skipped when it barely changed)
     if (Math.abs(k - this.stretch) < .02) return; this.stretch = k;
@@ -212,13 +212,13 @@ const Intro = {
     m.material.color.set(color); m.position.set(x, y, z); m.scale.setScalar(s); m.userData.busy = true; this.rings.push({ m, life, speed });
   },
   shock() {
-    for (let i = 0; i < 3; i++) this.ring([0xffffff, 0xffb040, 0x38e1ff][i], 0, 4, -38, 1 + i, 1.2, 40 + i * 15);
+    for (let i = 0; i < 3; i++) this.ring([0xffffff, themeHex('energy'), themeHex('accent')][i], 0, 4, -38, 1 + i, 1.2, 40 + i * 15);
     Audio.boom(2.5);
   },
   slam() {
     this.logo.visible = true; this.flareT = .9; Audio.drop(); game.shake(.6); game.impact(); game.flash(.8); PostFX.kick(1.5);
-    for (let i = 0; i < 4; i++) game.fx.sparks(_iv.set(rand(-3, 3), 2.9 + rand(-.6, .6), -8), pick([0xffd23f, 0x38e1ff, 0xffffff]), 50, 9, .08);
-    this.ring(0xffd23f, 0, 2.9, -8.2, 1, .8, 18);
+    for (let i = 0; i < 4; i++) game.fx.sparks(_iv.set(rand(-3, 3), 2.9 + rand(-.6, .6), -8), pick([themeHex('accent'), themeHex('silver'), 0xffffff]), 50, 9, .08);
+    this.ring(themeHex('accent'), 0, 2.9, -8.2, 1, .8, 18);
   },
 };
 
@@ -290,16 +290,18 @@ function loop(now) {
 const Loader = (() => {
   const el = $('loading'), fill = el.querySelector('.lfill'), pct = $('lpct'), stat = $('lstat'), det = $('ldet');
   let shown = 0; const t0 = performance.now(), log = [];
+  const LABEL = { 'LOADING FONTS': 'Loading fonts', 'SCULPTING THE LEGENDS': 'Sculpting the fighters', 'LOADING PORTRAITS': 'Loading portraits', 'PAINTING PORTRAITS': 'Painting portraits',
+    'BAKING ARENA TEXTURES': 'Baking arena textures', 'BUILDING THE ARENAS': 'Building the arenas', 'SUITING UP THE FIGHTERS': 'Getting everyone dressed', 'PREPARING THE OPENING': 'Setting up the intro', READY: 'Ready' };
   return {
     log,
     set(p, s, d) {
       p = clamp(p, 0, 1);
       if (p > shown + .002 || p === 1) { shown = p; fill.style.transform = 'scaleX(' + p.toFixed(4) + ')'; pct.textContent = Math.floor(p * 100) + '%'; }
-      if (s != null && stat.textContent !== s) { stat.textContent = s; log.push(s + ' @' + Math.round(performance.now() - t0)); try { performance.mark('ss:' + s); } catch (e) { } }
+      if (s != null && stat.textContent !== (LABEL[s] || s)) { stat.textContent = LABEL[s] || s; log.push(s + ' @' + Math.round(performance.now() - t0)); try { performance.mark('ss:' + s); } catch (e) { } }
       if (d != null && det.textContent !== d) det.textContent = d;
     },
     async close(minMs) {
-      this.set(1, 'READY', 'ENTERING THE ARENA'); el.classList.add('done');
+      this.set(1, 'READY', 'here we go'); el.classList.add('done');
       const wait = Math.max(450, minMs - performance.now()); await new Promise(r => setTimeout(r, wait));
       el.classList.add('out'); el.style.pointerEvents = 'none'; setTimeout(() => { el.style.display = 'none'; }, 760);
     },
@@ -364,10 +366,10 @@ async function warmTextures3D() {
   return list.length;
 }
 async function preloadAll() {
-  const L = Loader, keys = ROSTER.map(r => r.key), name = (k) => (CHARS[k]?.name || k).toUpperCase();
+  const L = Loader, keys = ROSTER.map(r => r.key), name = (k) => CHARS[k]?.full || k;
   let base = 0; const step = (w, frac, s, d) => L.set(base + w * frac, s, d);
   // 1. fonts (3%)
-  L.set(0, 'LOADING FONTS', 'BANGERS · RAJDHANI');
+  L.set(0, 'LOADING FONTS', 'Bangers and Rajdhani');
   if (document.fonts && document.fonts.load) await Promise.race([Promise.all([document.fonts.load('40px Bangers'), document.fonts.load('20px Rajdhani')]).catch(() => { }), sleep(2500)]);
   base = .03;
   // 2. sculpt all 22 fighters (worker threads, cached in IndexedDB after the first launch) (40%)
@@ -375,9 +377,9 @@ async function preloadAll() {
     const ready = [], left = keys.slice();
     while (!done) {
       for (let i = left.length - 1; i >= 0; i--) if (RealGen.ready([left[i]])) ready.push(left.splice(i, 1)[0]); // ready() builds a skeleton: only re-check the ones still missing
-      step(.40, ready.length / keys.length, 'SCULPTING THE LEGENDS', ready.length + ' / ' + keys.length + (ready.length ? '  ·  ' + name(ready[ready.length - 1]) : '')); await sleep(250);
+      step(.40, ready.length / keys.length, 'SCULPTING THE LEGENDS', ready.length + ' of ' + keys.length + (ready.length ? ': ' + name(ready[ready.length - 1]) : '')); await sleep(250);
     }
-    step(.40, 1, 'SCULPTING THE LEGENDS', keys.length + ' / ' + keys.length); }
+    step(.40, 1, 'SCULPTING THE LEGENDS', keys.length + ' of ' + keys.length); }
   base = .43; spawnTitleFighters(); await yieldNow();
   // 3. portraits: select / HUD size and the 512 px VS / results size (16%)
   // Painting needs a GPU read-back per image (stalls the GPU process, so the loader would drop frames): after the first
@@ -398,7 +400,7 @@ async function preloadAll() {
     game.portraits = out; }
   base = .59;
   // 4. arena textures (12%)
-  if (typeof warmTexturesNow === 'function') { step(.12, 0, 'BAKING ARENA TEXTURES', ''); try { await warmTexturesNow((i, n) => step(.12, (i + 1) / n, 'BAKING ARENA TEXTURES', (i + 1) + ' / ' + n)); } catch (e) { console.warn(e); } }
+  if (typeof warmTexturesNow === 'function') { step(.12, 0, 'BAKING ARENA TEXTURES', ''); try { await warmTexturesNow((i, n) => step(.12, (i + 1) / n, 'BAKING ARENA TEXTURES', (i + 1) + ' of ' + n)); } catch (e) { console.warn(e); } }
   base = .71;
   // 5. build every arena once and pre-compile every shader / upload every texture, fighters included (22%)
   { const f = game.f, n = STAGES.length;
@@ -420,7 +422,7 @@ async function preloadAll() {
     // every fighter's own materials (outfits, props, skins) on the shared light rig
     loadStage(0);
     for (let i = 0; i < keys.length; i += 2) {
-      step(.22, .9 + .1 * i / keys.length, 'SUITING UP THE FIGHTERS', name(keys[i]) + (keys[i + 1] ? '  ·  ' + name(keys[i + 1]) : ''));
+      step(.22, .9 + .1 * i / keys.length, 'SUITING UP THE FIGHTERS', name(keys[i]) + (keys[i + 1] ? ' and ' + name(keys[i + 1]) : ''));
       try { game.spawnFighters(keys[i], keys[i + 1] || keys[0]); game.f[0].reset(-1.2, 1); game.f[1].reset(1.2, -1); camera.position.set(0, 1.7, 7); camera.lookAt(0, 1.15, 0); camera.updateMatrixWorld(); await warmCompile(); await warmTextures3D(); warmRender(); } catch (e) { console.warn('fighter warm-up', e); }
       await yieldNow();
     }

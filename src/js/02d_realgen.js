@@ -7,7 +7,7 @@ const RealGen = (() => {
   const VER = 'v4.4|'; // bump when the sculpting code changes so stale meshes are regenerated (v4.4: baked AO)
   const FNS = { clamp, lerp, smin, smax, PE, PC, sdPrim, makeSDF, surfaceNets, bakeAO, headPrims, scalpPt, strand, hairPrims, bodyData, headData, hairData, beardData };
   const workers = [], idle = [], queue = [], pending = {}, waiters = [];
-  let dbP = null, noWorkers = false, mainBusy = false;
+  let dbP = null, noWorkers = false, mainBusy = false, wURL = null, retireT = 0;
   const stats = { gen: 0, disk: 0, ms: 0, t0: 0, log: [] };
   function install(key, kind, d, args) {
     if (key in REAL_CACHE) return;
@@ -31,8 +31,11 @@ const RealGen = (() => {
         `\nconst FN = { body: bodyData, head: headData, hair: hairData, beard: beardData };
 onmessage = (e) => { const { kind, args } = e.data; let d = null, err = null; try { d = FN[kind](...args); } catch (x) { err = String(x && x.stack || x); }
   const tr = []; if (d) for (const k in d) if (d[k] && d[k].buffer) tr.push(d[k].buffer); postMessage({ d, err }, tr); };`;
-      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-      const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 1));
+      const url = wURL || (wURL = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      // each worker holds a copy of the sculpting code + its SDF grids: on 8 GB-or-less PCs (most iGPU laptops, where graphics share
+      // that RAM) and 4-core CPUs two workers are plenty and leave a core for the game itself
+      const cores = HW.cores || navigator.hardwareConcurrency || 4, small = (HW.ram && HW.ram <= 8) || cores <= 4;
+      const n = Math.max(1, Math.min(small ? 2 : 3, cores - 1));
       for (let i = 0; i < n; i++) {
         const w = new Worker(url);
         w.onmessage = (e) => { const job = w.job; w.job = null; idle.push(w); finish(job, e.data.d, e.data.err); pump(); };
@@ -55,14 +58,16 @@ onmessage = (e) => { const { kind, args } = e.data; let d = null, err = null; tr
     }
     while (idle.length && queue.length) { const w = idle.pop(), job = queue.shift(); w.job = job; job.t = performance.now(); w.postMessage({ kind: job.kind, args: job.args }); }
   }
+  // all sculpting done: shut the worker threads down after a few idle seconds (each keeps its own JS heap); they restart on demand
+  function retire() { if (queue.length || workers.some(w => w.job) || Object.keys(pending).length) return; for (const w of workers) w.terminate(); workers.length = 0; idle.length = 0; }
   function check() {
     for (let i = waiters.length - 1; i >= 0; i--) if (ready(waiters[i].keys)) { const w = waiters.splice(i, 1)[0]; w.res(); }
-    if (!queue.length && !Object.keys(pending).length && stats.t0) { stats.ms = Math.round(performance.now() - stats.t0); stats.t0 = 0; }
+    if (!queue.length && !Object.keys(pending).length) { if (stats.t0) { stats.ms = Math.round(performance.now() - stats.t0); stats.t0 = 0; } clearTimeout(retireT); retireT = setTimeout(retire, 4000); }
   }
   // queue every missing part for these fighters (front = needed right now)
   function need(keys, front) {
     if (GFX.style !== 'real') return;
-    makeWorkers(); if (!stats.t0) stats.t0 = performance.now();
+    clearTimeout(retireT); makeWorkers(); if (!stats.t0) stats.t0 = performance.now();
     const res = realRes();
     keys.forEach((k, ki) => {
       const c = CHARS[k]; if (!c) return; const pri = front ? -1 : ki;

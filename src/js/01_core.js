@@ -55,17 +55,54 @@ const FPS = 60, DT = 1 / FPS;
 // ---------- graphics settings (saved between sessions) ----------
 const FPS_CAPS = [25, 30, 45, 60, 75, 90, 120, 144, 165, 240, 0];
 const fpsUnlocked = () => !!(window.ssApp && window.ssApp.fpsUnlocked); // above 60 FPS needs the app restarted with v-sync off
-const GFX = { level: 'high', fps: false, style: 'real', calm: false, ver: 4, music: 80, sfx: 100, shake: 100, fpsCap: 60, res: 'auto' };
+// first run: pick a graphics level this PC can hold at 60 fps from its GPU / RAM / CPU (integrated graphics -> MEDIUM, very old or
+// software rendering -> LOW, real graphics cards -> HIGH; ULTRA is never picked automatically). A level the player chose in the
+// menu is saved as levelBy:'user' and always wins. The probe uses a throwaway WebGL context so the real renderer can be created
+// with the right settings (no MSAA buffer on LOW).
+const HW = (() => {
+  const app = window.ssApp || {}, ram = app.ramGB || navigator.deviceMemory || 0, cores = app.cores || navigator.hardwareConcurrency || 4;
+  let gpu = '';
+  try {
+    const c = document.createElement('canvas'), gl = c.getContext('webgl2', { powerPreference: 'high-performance' }) || c.getContext('webgl');
+    if (gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); gpu = String((e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || ''); const lc = gl.getExtension('WEBGL_lose_context'); if (lc) lc.loseContext(); }
+  } catch (e) { }
+  const g = gpu.toLowerCase();
+  let level, kind;
+  if (!g || /swiftshader|llvmpipe|softpipe|software|basic render/.test(g)) { level = 'low'; kind = 'software'; }
+  else if (/nvidia|geforce|quadro|rtx|gtx|radeon.*\b(rx|pro|r9)\b|arc\(tm\) a\d|\barc a\d/.test(g)) { level = 'high'; kind = 'discrete'; }
+  else if (/radeon.*\b(6[5-9]0|7[4-9]0|8[4-9]0)m\b/.test(g)) { level = 'high'; kind = 'apu'; } // Radeon 680M / 780M / 890M class
+  else if (/intel/.test(g)) { // Iris Xe, UHD, Arc iGPU, HD 510-630: MEDIUM · HD 2000-6000, HD 400/500 (Atom/Celeron), GMA: LOW
+    kind = 'integrated'; const m = g.match(/hd graphics (\d{3,4})/);
+    level = /uhd|iris|\barc|\bxe\b/.test(g) ? 'medium' : m && +m[1] >= 510 && +m[1] < 1000 ? 'medium' : 'low';
+  }
+  else if (/amd|radeon|ati /.test(g)) { level = /\br[2-7] graphics|hd [5-8]\d{3}/.test(g) ? 'low' : 'medium'; kind = 'integrated'; } // Vega / "Radeon(TM) Graphics" APUs
+  else { level = 'medium'; kind = 'unknown'; } // Adreno, anything new: MEDIUM, the dynamic resolution + governor sort out the rest
+  if ((ram && ram <= 4) || cores <= 2) level = 'low';
+  else if (level === 'high' && ((ram && ram <= 8 && kind !== 'discrete') || cores <= 4)) level = 'medium'; // iGPU memory is system RAM
+  return { gpu, kind, ram, cores, level };
+})();
+window.__ssHW = HW; // diagnostics (console)
+const GFX = { level: HW.level, levelBy: 'auto', fps: false, style: 'real', calm: false, ver: 4, music: 80, sfx: 100, shake: 100, fpsCap: 60, res: 'auto' };
+let gfxSysLevel = HW.level; // the level set by the game itself (auto-detect / quality governor), not by the player
 try {
   const s = JSON.parse(localStorage.getItem('ss_gfx') || '{}');
-  if (['low', 'medium', 'high', 'ultra'].includes(s.level)) GFX.level = s.level; GFX.fps = !!s.fps; GFX.calm = !!s.calm;
+  // keep the player's own choice; saves from v2.0.0 had no levelBy, and a saved 'high' there was usually just the old default
+  if (['low', 'medium', 'high', 'ultra'].includes(s.level) && (s.levelBy === 'user' || (!s.levelBy && s.level !== 'high'))) { GFX.level = s.level; GFX.levelBy = 'user'; gfxSysLevel = null; }
+  GFX.fps = !!s.fps; GFX.calm = !!s.calm;
   for (const k of ['music', 'sfx', 'shake']) if (typeof s[k] === 'number') GFX[k] = s[k];
   if (FPS_CAPS.includes(s.fpsCap)) GFX.fpsCap = s.fpsCap; // 0 = unlimited
   if (['auto', 100, 85, 70, 50].includes(s.res)) GFX.res = s.res;
   // v4 introduces the Realistic style as the default; older saves get upgraded once
   if (s.ver >= 4 && ['toy', 'classic', 'real'].includes(s.style)) GFX.style = s.style;
 } catch (e) { }
-function saveGfx() { try { localStorage.setItem('ss_gfx', JSON.stringify(GFX)); } catch (e) { } }
+let gfxGov = null; // { from, to } once the quality governor (05_world.js) has stepped the level down for this session
+const gfxSculptLevel = () => gfxGov && GFX.level === gfxGov.to ? gfxGov.from : GFX.level; // fighter mesh detail ignores governor steps (no re-sculpt mid-session)
+function saveGfx() {
+  if (gfxGov && GFX.level !== gfxGov.to) gfxGov = null; // the player picked a level: the governor's step no longer applies
+  if (!gfxGov && GFX.level !== gfxSysLevel) { GFX.levelBy = 'user'; gfxSysLevel = null; } // the menu changed it: from now on the player's choice
+  const o = Object.assign({}, GFX); if (gfxGov) o.level = gfxGov.from; // a governor step lasts this session only
+  try { localStorage.setItem('ss_gfx', JSON.stringify(o)); } catch (e) { }
+}
 
 // ---------- input ----------
 const keys = Object.create(null);
@@ -100,9 +137,12 @@ function rumble(slot, strong, weak, ms = 120) {
 // X/□ punch · A/✕ kick · Y/△ launcher · B/○ dodge · LB/L1 special · RB/R1 signature · LT/RT ultimate · d-pad or left stick move · START pause
 const GP = [null, null], GP_PREV = [{}, {}];
 const GP_MAP = { lp: [2], lk: [0], hp: [3], dodge: [1], s1: [4], s2: [5], ult: [6, 7] };
+let gpCount = 0; // Chromium only reports a pad after its first button press, which also fires this event
+addEventListener('gamepadconnected', () => gpCount++); addEventListener('gamepaddisconnected', () => { gpCount = Math.max(0, gpCount - 1); });
 function pollGamepads(inFight) {
+  GP[0] = GP[1] = null; if (!gpCount) return; // no controller: skip the per-frame getGamepads() array
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  let slot = 0; GP[0] = GP[1] = null;
+  let slot = 0;
   for (const gp of pads) {
     if (!gp || !gp.connected || slot > 1) continue;
     const b = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
@@ -120,8 +160,8 @@ function pollGamepads(inFight) {
 }
 class Pad {
   constructor(bind, slot) { this.bind = bind; this.slot = slot; this.held = {}; this.prev = {}; this.buf = {}; this.lastTap = { left: -99, right: -99 }; this.dash = null; }
-  read() {
-    if (this.bind) for (const b of BTNS) this.held[b] = this.bind[b].some(k => keys[k]);
+  read() { // runs every sim step: plain loops, no closures
+    if (this.bind) for (let i = 0; i < BTNS.length; i++) { const b = BTNS[i], ks = this.bind[b]; let on = false; for (let j = 0; j < ks.length; j++) if (keys[ks[j]]) { on = true; break; } this.held[b] = on; }
     const gp = this.slot != null ? GP[this.slot] : null;
     if (gp) for (const b of BTNS) if (gp[b]) this.held[b] = true;
   }

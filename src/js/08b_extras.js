@@ -14,15 +14,15 @@ function moveRow(input, name) {
   const m = MOVES[name]; if (!m) return '';
   const h = m.hits && m.hits[0], dmg = m.hits ? Math.round(m.hits.reduce((s, x) => s + x.dmg, 0) * HP_SCALE) : (name === 'throw' ? 30 : '—'); // shown as real damage out of 250 HP
   const tags = [];
-  if (m.hits && m.hits.some(x => x.launch)) tags.push('<b style="color:#ffd23f">LAUNCHER</b>');
-  if (m.hits && m.hits.some(x => x.kd)) tags.push('<b style="color:#ff8a5a">KNOCKDOWN</b>');
+  if (m.hits && m.hits.some(x => x.launch)) tags.push('<b style="color:var(--gold)">LAUNCHER</b>');
+  if (m.hits && m.hits.some(x => x.kd)) tags.push('<b style="color:var(--p1)">KNOCKDOWN</b>');
   if (m.spin || m.roll || m.flip) tags.push('SPIN');
-  if (m.hits && m.hits.some(x => x.gb)) tags.push('<b style="color:#ff5a8a">GUARD CRUSH</b>');
-  if (m.armor) tags.push('<b style="color:#ffb030">ARMOR</b>');
+  if (m.hits && m.hits.some(x => x.gb)) tags.push('<b style="color:var(--accent)">GUARD CRUSH</b>');
+  if (m.armor) tags.push('<b style="color:var(--silver)">ARMOR</b>');
   if (m.hits && m.hits.length > 2) tags.push(m.hits.length + ' HITS');
-  const lvl = h ? { h: 'HIGH', m: 'MID', l: '<b style="color:#7ad8ff">LOW</b>' }[h.lvl] : (name === 'throw' ? 'THROW' : '');
+  const lvl = h ? { h: 'HIGH', m: 'MID', l: '<b style="color:var(--p2)">LOW</b>' }[h.lvl] : (name === 'throw' ? 'THROW' : '');
   const hl = m.hits && m.hits[m.hits.length - 1], blockAdv = hl ? (hl.bs - (m.total - hl.f1)) : null; // frame advantage after the LAST hit
-  return `<tr><td class="in">${input}</td><td>${MOVE_NAMES[name] || m.label || name}${m.ender ? ' <b style="color:#ffd23f">★ ' + m.ender + '</b>' : ''}</td><td>${lvl}</td><td>${h ? h.f0 + 'f' : name === 'throw' ? '6f' : '—'}</td><td>${dmg}</td><td>${blockAdv == null ? '—' : (blockAdv > 0 ? '+' : '') + blockAdv}</td><td>${tags.join(' ')}</td></tr>`;
+  return `<tr><td class="in">${input}</td><td>${MOVE_NAMES[name] || m.label || name}${m.ender ? ' <b style="color:var(--gold)">★ ' + m.ender + '</b>' : ''}</td><td>${lvl}</td><td>${h ? h.f0 + 'f' : name === 'throw' ? '6f' : '—'}</td><td>${dmg}</td><td>${blockAdv == null ? '—' : (blockAdv > 0 ? '+' : '') + blockAdv}</td><td>${tags.join(' ')}</td></tr>`;
 }
 function stringChain(start) { // follow the main string: same button first, then any follow-up
   const out = []; let name = start, guard = 0;
@@ -40,10 +40,10 @@ function moveListHTML(f) {
   rows += moveRow('↑ ' + J + ' (air)', 'airPunch') + moveRow('↑ ' + K + ' (air)', 'airKick');
   const swap = (t) => t.replace(/\bJ\b/g, J).replace(/\bK\b/g, K).replace(/\bU\b/g, U);
   const named = (NAMED_STRINGS[f.style] || []).map(([inp, n]) => '<b>' + swap(inp) + '</b> → ' + n).join(' &nbsp; ');
-  return `<h2 style="margin-bottom:2px">${c.full.toUpperCase()} — MOVE LIST</h2><div style="color:#9fb0ff;font-weight:700;letter-spacing:2px;margin-bottom:10px">${st.name} STYLE · ${st.desc.toUpperCase()}</div>
+  return `<h2 style="margin-bottom:2px">${c.full.toUpperCase()}: MOVE LIST</h2><div style="color:var(--muted);font-weight:700;letter-spacing:1px;margin-bottom:10px">${st.name} style: ${st.desc.toLowerCase()}</div>
     <table class="ml"><tr><th>INPUT</th><th>MOVE</th><th>HITS</th><th>START</th><th>DMG</th><th>ON BLOCK</th><th></th></tr>${rows}</table>
-    <div class="mlsp"><b style="color:#ffd23f">★ NAMED COMBO</b> ${named} &nbsp; (finish it inside a 3+ hit combo for bonus meter)</div>
-    <div class="mlsp"><b>${keyName('s1')}</b> ${c.sp.name} &nbsp; <b>${keyName('s2')}</b> ${c.sk.name} — ${c.sk.desc} &nbsp; <b>${keyName('ult')}</b> ${c.ult.name} (3 bars) &nbsp; <b>${keyName('guard')}</b> block / dash &nbsp; <b>${keyName('dodge')}</b> sidestep · tap away = parry</div>`;
+    <div class="mlsp"><b>★ NAMED COMBO</b> ${named} &nbsp; (land it as part of a 3+ hit combo for extra meter)</div>
+    <div class="mlsp"><b>${keyName('s1')}</b> ${c.sp.name} &nbsp; <b>${keyName('s2')}</b> ${c.sk.name} (${c.sk.desc}) &nbsp; <b>${keyName('ult')}</b> ${c.ult.name} (3 bars) &nbsp; <b>${keyName('guard')}</b> block or dash &nbsp; <b>${keyName('dodge')}</b> sidestep. Tap away to parry.</div>`;
 }
 
 // ---------- training tools ----------
@@ -51,10 +51,10 @@ const INPUT_SYM = { left: '←', right: '→', up: '↑', down: '↓', lp: 'J', 
 const DUMMY_MODES = ['STAND', 'BLOCK ALL', 'CROUCH', 'JUMP', 'DODGE', 'FIGHT BACK'];
 function trainingHTML(G) {
   const T = G.trainingInfo, p = G.f[0], hist = (G.pads[0].hist || []).slice(-12).map(h => `<span>${INPUT_SYM[h]}</span>`).join('');
-  const adv = T.adv == null ? '—' : `<b style="color:${T.adv >= 0 ? '#7dff9a' : '#ff6a6a'}">${T.adv > 0 ? '+' : ''}${T.adv}</b> on ${T.advType}`;
-  const rec = Training.recording ? '<b style="color:#ff4040">● REC</b>' : Training.playing ? '<b style="color:#7dff9a">▶ PLAYBACK</b>' : (Training.rec.length ? (Training.rec.length / 60).toFixed(1) + 's recorded' : 'no recording');
-  return `<b>TRAINING</b> · ${p.c.name} (${STYLE_INFO[p.style].name})<br>Last: ${T.move || '—'} · start ${T.start ?? '—'}f · ${adv}<br>Combo: ${T.hits} hits / ${Math.round(T.last)} dmg<br>
-    <div class="ih">${hist}</div>[B] Dummy: <b style="color:#ffd23f">${DUMMY_MODES[G.cpu?.dummyMode || 0]}</b> · [H] Hitboxes: ${Training.boxes ? 'ON' : 'OFF'}<br>[T] Record · [Y] Play dummy: ${rec} · [ESC] Menu`;
+  const adv = T.adv == null ? '—' : `<b style="color:${T.adv >= 0 ? THEME.p2 : THEME.p1}">${T.adv > 0 ? '+' : ''}${T.adv}</b> on ${T.advType}`;
+  const rec = Training.recording ? `<b style="color:${THEME.accent}">● REC</b>` : Training.playing ? `<b style="color:${THEME.p2}">▶ PLAYING</b>` : (Training.rec.length ? (Training.rec.length / 60).toFixed(1) + 's recorded' : 'nothing recorded');
+  return `<b>TRAINING</b>: ${p.c.name} (${STYLE_INFO[p.style].name.toLowerCase()})<br>Last move: ${T.move || '—'}, starts on frame ${T.start ?? '—'}, ${adv}<br>Combo: ${T.hits} hits, ${Math.round(T.last)} damage<br>
+    <div class="ih">${hist}</div>[B] dummy does: <b style="color:var(--gold)">${DUMMY_MODES[G.cpu?.dummyMode || 0].toLowerCase()}</b> &nbsp; [H] hitboxes ${Training.boxes ? 'on' : 'off'}<br>[T] record &nbsp; [Y] play it back: ${rec} &nbsp; [Esc] menu`;
 }
 
 // ---------- training: hitbox visualizer (H) + dummy record / playback (T / Y) ----------
@@ -84,7 +84,7 @@ const Training = {
     pad.held[fwd] = r.fwd; pad.held[back] = r.back; for (const k of ['up', 'down', 'lp', 'lk', 'hp', 's1', 's2', 'ult', 'dodge']) pad.held[k] = r[k];
   },
   toggleRec(G) { this.recording = !this.recording; if (this.recording) { this.rec = []; this.playing = false; G.announce('RECORDING', .7); } else G.announce(`RECORDED ${(this.rec.length / 60).toFixed(1)}s`, .8); },
-  togglePlay(G) { if (!this.rec.length) return G.announce('RECORD FIRST (T)', .8); this.playing = !this.playing; this.recording = false; this.idx = 0; G.announce(this.playing ? 'PLAYBACK ON' : 'PLAYBACK OFF', .7); },
+  togglePlay(G) { if (!this.rec.length) return G.announce('PRESS T TO RECORD', .8); this.playing = !this.playing; this.recording = false; this.idx = 0; G.announce(this.playing ? 'PLAYBACK ON' : 'PLAYBACK OFF', .7); },
 };
 const RIVALS = { jensen: 'elon', elon: 'zuck', zuck: 'elon', tesla: 'edison', edison: 'tesla', jobs: 'gates', gates: 'jobs', newton: 'einstein', einstein: 'newton', turing: 'hopper', hopper: 'turing',
   ada: 'babbage', babbage: 'ada', curie: 'hawking', hawking: 'curie', altman: 'pichai', pichai: 'altman', torvalds: 'gates', bernerslee: 'zuck', kjohnson: 'hopper', bell: 'edison', davinci: 'newton' };
@@ -190,7 +190,7 @@ const Arcade = {
 // THE SINGULARITY: a chrome AI copy of a legend, tougher and faster
 function makeBoss(f) {
   f.boss = true;
-  f.c = Object.assign({}, f.c, { hp: 350, dmg: 1.15, name: 'SINGULARITY', full: 'The Singularity', color: '#b48aff', accent: 0xb48aff, tag: 'THE AI THAT ATE SCIENCE', quotes: ['I have read everything you ever wrote.', 'Your genius is now training data.'] });
+  f.c = Object.assign({}, f.c, { hp: 350, dmg: 1.15, name: 'SINGULARITY', full: 'The Singularity', color: '#b48aff', accent: 0xb48aff, tag: 'Read every paper. Learned every move.', quotes: ['I have read everything you ever wrote.', 'Your genius is now training data.'] });
   const chrome = new THREE.MeshPhysicalMaterial({ color: 0xb9b2ff, metalness: 1, roughness: .12, emissive: 0x2a0a5a, emissiveIntensity: .6, clearcoat: 1, iridescence: GFX.level === 'low' ? 0 : .9 });
   f.h.root.traverse(o => { if (o.isMesh && !o.userData.shadowProxy && !(o.material && o.material.toneMapped === false)) o.material = chrome; });
   f.meter = 150;
