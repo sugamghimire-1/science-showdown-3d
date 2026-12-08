@@ -423,7 +423,7 @@ class Fighter {
       case 'win': { this.T(this.winPose || this.c.wins[0]); k = 8; break; }
     }
     // idle weight shift / win bounce feed the hip target before solving
-    if (s === 'idle') { A.tHip.x += Math.sin(t * .8 + this.idx * 2) * .022 + Math.sin(t * .31 + this.idx) * .01; A.tHip.y += Math.sin(t * 1.6 + this.idx) * .006; }
+    if (s === 'idle') { A.tHip.x += Math.sin(t * .8 + this.idx * 2) * .022 + Math.sin(t * .31 + this.idx) * .01; A.tHip.y += Math.sin(t * 1.6 + this.idx) * .006 - Math.abs(Math.sin(t * 2.7 + this.idx)) * .014; } // + a light fighter's bounce on the balls of the feet
     if (s === 'win') { const ph = (t * 1.6) % 1; A.tHip.y += -Math.abs(Math.sin(ph * Math.PI)) * .05 + .02; }
     A.apply(dt, k);
     const J = this.h.j;

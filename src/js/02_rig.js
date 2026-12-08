@@ -18,17 +18,17 @@ function compilePose(p) {
   for (const n of JN) { const e = p[n] || [0, 0, 0]; out.q[n] = new THREE.Quaternion().setFromEuler(_e.set(e[0], e[1], e[2])); }
   return out;
 }
-const FL0 = [.07, .2, 0], FR0 = [-.11, -.25, 0];
+const FL0 = [.085, .24, 0], FR0 = [-.12, -.29, 0]; // bladed stance: lead foot forward, rear foot back, a little wider than the hips
 const GUARD = {
-  hips: [0, -.5, 0], spine: [.04, .16, 0], chest: [.06, .2, 0], neck: [.02, .08, 0], head: [.06, .06, 0], hy: -.07,
-  shL: [-.5, 0, -.12], elL: [-2.05, 0, 0], haL: [.2, 0, 0],
+  hips: [0, -.5, 0], spine: [.07, .16, 0], chest: [.09, .2, 0], neck: [.0, .08, 0], head: [.11, .06, 0], hy: -.1, // knees bent, weight forward, chin tucked
+  shL: [-.56, 0, -.16], elL: [-2.1, 0, 0], haL: [.2, 0, 0],
   shR: [-.3, 0, .32], elR: [-2.45, 0, 0], haR: [.3, 0, 0],
   fl: FL0, fr: FR0,
 };
 const P = (over, base = GUARD) => Object.assign({}, base, over);
 const POSE_SRC = {
   guard: GUARD,
-  guardBreath: P({ chest: [.1, .2, 0], hy: -.085, shL: [-.46, 0, -.1], shR: [-.27, 0, .3] }),
+  guardBreath: P({ chest: [.13, .2, 0], hy: -.118, shL: [-.52, 0, -.14], shR: [-.27, 0, .3] }),
   crouch: P({ hy: -.36, hips: [.25, -.5, 0], spine: [.15, .16, 0], chest: [.15, .2, 0], head: [-.25, .06, 0], fl: [.08, .2, 0], fr: [-.12, -.22, 0] }),
   block: P({ shL: [-.9, 0, -.25], elL: [-2.3, 0, 0], shR: [-.75, 0, .2], elR: [-2.5, 0, 0], head: [.25, .06, 0], chest: [.15, .3, 0], hy: -.1 }),
   crouchBlock: P({ hy: -.38, hips: [.3, -.5, 0], spine: [.2, .16, 0], chest: [.2, .25, 0], head: [.1, .06, 0], shL: [-.4, 0, -.3], elL: [-2.4, 0, 0], shR: [-.3, 0, .3], elR: [-2.5, 0, 0], fl: [.08, .2, 0], fr: [-.12, -.22, 0] }),
