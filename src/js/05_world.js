@@ -27,9 +27,14 @@ function stageEnvironment() {
   if (!stageGroup || GFX.level === 'low') { scene.environment = baseEnv; return; }
   const tmp = new THREE.Scene(); tmp.background = scene.background;
   const lights = [hemi, key, rimA, rimB], parents = lights.map(l => l.parent);
+  // studio softboxes where the key and rim lights are, so reflections (eyes, skin, leather, metal) show the lights that light them
+  const boxes = [[key.color, Math.min(2.2, key.intensity * .8), [3, 6.5, 7], [7, 4]], [rimA.color, rimA.intensity * 1.1, [-7, 2.5, -6], [2.5, 6]], [rimB.color, rimB.intensity * 1.1, [7, 2.5, -6], [2.5, 6]]].map(([c, k, p, s]) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(s[0], s[1]), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide, fog: false, toneMapped: false }));
+    m.position.set(...p); m.lookAt(0, 0, 0); tmp.add(m); return m; });
   scene.remove(stageGroup); tmp.add(stageGroup); stageGroup.position.y = -1.3; lights.forEach(l => tmp.add(l));
   let rt = null; try { rt = pmrem.fromScene(tmp, .025, .1, 800); } catch (e) { rt = null; }
   lights.forEach((l, i) => (parents[i] || scene).add(l)); tmp.remove(stageGroup); stageGroup.position.y = 0; scene.add(stageGroup);
+  for (const b of boxes) { b.geometry.dispose(); b.material.dispose(); }
   if (stageEnvRT) stageEnvRT.dispose(); stageEnvRT = rt; scene.environment = rt ? rt.texture : baseEnv;
 }
 const composer = new EffectComposer(renderer);
@@ -234,7 +239,7 @@ function renderFrame() {
   if (ext && DRS.q.length < 4) { q = DRS.free.pop() || gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }
   const t0 = performance.now();
   if (!renderer.shadowMap.autoUpdate && (++_shF & 1)) renderer.shadowMap.needsUpdate = true; // MEDIUM: shadow map refreshed at 30 Hz
-  if (GFX.level === 'high' || GFX.level === 'ultra') { const u = PostFX.pass.uniforms, pr = renderer.getPixelRatio(); u.uExposure.value = renderer.toneMappingExposure; u.rp.value.set(1 / (VIEW.w * pr), 1 / (VIEW.h * pr)); composer.render(); } else renderer.render(scene, camera);
+  if (GFX.level === 'high' || GFX.level === 'ultra') { const u = PostFX.pass.uniforms, pr = renderer.getPixelRatio(); u.uExposure.value = renderer.toneMappingExposure; u.rp.value.set(1 / (VIEW.w * pr), 1 / (VIEW.h * pr)); composer.render(); } else { gradeView(); renderer.render(scene, camera); }
   if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); DRS.q.push(q); DRS.cpu.push(performance.now() - t0); }
   if (ext) drsPoll();
 }
@@ -266,13 +271,16 @@ const flashLight = new THREE.PointLight(0xffaa55, 0, 12, 2); scene.add(flashLigh
 // light counts in the shader cache key never change and every lit shader compiles once for all arenas (not once per arena)
 const stagePt = new THREE.PointLight(0xffa040, 0, 14, 2); scene.add(stagePt);
 // soft contact shadow under each fighter (ambient occlusion where the feet meet the floor; the only grounding on LOW, where shadow maps are off)
-const Contact = { m: [], tex: null };
+const Contact = { m: [], feet: [], fm: null, tex: null }, _cfp = new THREE.Vector3();
 function contactShadows(fs) {
   if (!Contact.tex) {
     Contact.tex = canvasTex(128, 128, (x, w, h) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(.35, 'rgba(0,0,0,.72)'); g.addColorStop(.7, 'rgba(0,0,0,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
     Contact.tex.colorSpace = THREE.NoColorSpace;
     const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     for (let i = 0; i < 2; i++) { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: Contact.tex, color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.renderOrder = 1; m.frustumCulled = false; scene.add(m); Contact.m.push(m); }
+    // a small dark pool under each sole (where the shadow map is too coarse to show the contact), fading as the foot lifts
+    Contact.fm = Contact.m[0].material.clone();
+    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(geo, Contact.fm.clone()); m.renderOrder = 1; m.frustumCulled = false; scene.add(m); Contact.feet.push(m); }
   }
   const base = GFX.level === 'low' ? .62 : .42;
   for (let i = 0; i < 2; i++) {
@@ -283,11 +291,19 @@ function contactShadows(fs) {
     m.scale.set((down ? 2.3 : 1.25) * (1 + h * .25), 1, (down ? 1.0 : .8) * (1 + h * .25));
     m.material.opacity = base * k * k;
   }
+  for (let i = 0; i < 4; i++) {
+    const m = Contact.feet[i], f = fs[i >> 1], ft = f && f.h && f.h.root && f.h.root.visible && f.h.root.parent && f.h.j && f.h.j[i & 1 ? 'ftR' : 'ftL'];
+    if (!ft || f.state === 'down' || f.state === 'ko') { m.visible = false; continue; }
+    ft.getWorldPosition(_cfp); const lift = Math.max(0, _cfp.y - .07), a = Math.max(0, 1 - lift / .22);
+    if (a <= 0) { m.visible = false; continue; }
+    const s = 1 + lift * 2, dir = f.face || 1; m.visible = true; m.position.set(_cfp.x + dir * .045, .016, _cfp.z); m.scale.set(.2 * s, 1, .36 * s);
+    m.material.opacity = (GFX.level === 'low' ? .6 : .55) * a * a;
+  }
 }
 // ---------- canvas texture helpers ----------
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = GFX.level === 'low' ? 2 : GFX.level === 'medium' ? 4 : 8; // (texture bandwidth on integrated graphics)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = gfxAniso(); // Low 2x, Medium 8x, High/Ultra 16x, capped by the GPU
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
   if (stageTexs) stageTexs.push(t); // made while an arena builds: freed with that arena
   return t;
@@ -326,7 +342,7 @@ function loadStage(i) {
   key.color.set(s.key ?? 0xfff1e0); key.intensity = s.keyI ?? 2.4;
   rimA.color.set(s.rim?.[0] ?? 0x38e1ff); rimB.color.set(s.rim?.[1] ?? 0xff6a3a); rimA.intensity = rimB.intensity = s.rimI ?? 1.3;
   renderer.toneMappingExposure = s.exposure ?? 1.05; bloom.strength = s.bloom ?? .6;
-  stageEnvironment(); shadowReceivers(stageGroup);
+  stageEnvironment(); shadowReceivers(stageGroup); stageHaze(s);
 }
 // stage meshes that a fighter's shadow can never reach skip the shadow-map lookups (receiveShadow is a uniform in r160: no new shader variant)
 const _rcvBox = new THREE.Box3(new THREE.Vector3(-24, -1, -7), new THREE.Vector3(24, 8, 7)), _rcvS = new THREE.Sphere();

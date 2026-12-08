@@ -17,7 +17,7 @@ class GameCore {
   }
   updateTemps(dt) {
     for (const t of this.temps) { t.life -= dt; if (t.beam) t.m.traverse(o => { if (o.material) o.material.opacity = Math.max(0, t.life / .35); }); if (t.life <= 0) scene.remove(t.m); }
-    this.temps = this.temps.filter(t => t.life > 0);
+    { let n = 0; for (const t of this.temps) if (t.life > 0) this.temps[n++] = t; this.temps.length = n; } // compacted in place: no new array every frame
   }
   spawnFighters(k1, k2) {
     for (const f of this.f) { scene.remove(f.h.root); disposeTree(f.h.root); }
@@ -360,11 +360,11 @@ class GameCore {
         if (p.sp.prop === 'rocket') p.vx = clamp(p.vx + p.owner.face * .3, -11, 11);
       } else if (p.kind === 'quake') {
         p.x += p.vx * DT; if (Math.random() < .8) this.fx.dust(p.x, .35);
-        if (Math.random() < .5) this.fx.p.emit(p.x, .1, rand(-.3, .3), 0, rand(1, 3), 0, .4, .12, 0, ...new THREE.Color(p.sp.color).toArray());
+        if (Math.random() < .5) this.fx.p.emit(p.x, .1, rand(-.3, .3), 0, rand(1, 3), 0, .4, .12, 0, ..._projC.set(p.sp.color).toArray(_projA));
       } else if (p.kind === 'trap') {
         if (p.arm > 0) p.arm--;
         m.visible = p.arm > 0 || Math.floor(p.life * 6) % 2 === 0 || p.life > 1.5;
-        if (Math.random() < .3) this.fx.p.emit(p.x, .2, 0, 0, rand(.5, 1.5), 0, .5, .08, 0, ...new THREE.Color(p.sp.color).toArray());
+        if (Math.random() < .3) this.fx.p.emit(p.x, .2, 0, 0, rand(.5, 1.5), 0, .5, .08, 0, ..._projC.set(p.sp.color).toArray(_projA));
         if (p.arm <= 0 && o.grounded() && o.vulnerable() && Math.abs(o.x - p.x) < .55) {
           p.dead = true; this.resolveHit(p, o, p.hit, new THREE.Vector3(p.x, .6, 0)); this.fx.explode(m.position, 1.4, p.sp.color); this.fx.crack(p.x, .8); Audio.boom(1.2);
         }
@@ -396,7 +396,7 @@ class GameCore {
       for (const q of this.projectiles) if (q !== p && q.owner !== p.owner && !q.dead && q.kind === 'proj' && p.kind === 'proj' && Math.abs(q.x - p.x) < .4 && Math.abs(q.y - p.y) < .5) { p.dead = q.dead = true; this.fx.explode(m.position, .7); Audio.boom(.7); }
       if (p.life <= 0 || Math.abs(p.x) > STAGE_HALF + 4) p.dead = true;
     }
-    this.projectiles = this.projectiles.filter(p => { if (p.dead) { scene.remove(p.mesh); } return !p.dead; });
+    { let n = 0; for (const p of this.projectiles) { if (p.dead) scene.remove(p.mesh); else this.projectiles[n++] = p; } this.projectiles.length = n; }
   }
 
   // ----- ultimates (data-driven cinematic) -----
@@ -736,10 +736,14 @@ function makePortraits(done, sizeArg, list, sync) {
 
 // ---------- arcade presentation (motion follows Anime.js easing curves via anim()) ----------
 function hitStopFrames(h) { return h.pow >= 2 ? Math.min(Math.max(h.stop, 6), 9) : h.pow >= 1.2 ? 5 : h.pow >= .85 ? 4 : 3; } // 60 fps frames: 3 = 50 ms, 5 = 83 ms
+const _projC = new THREE.Color(), _projA = [0, 0, 0]; // projectile trail colour scratch (was a new Color + array per particle)
 function splashText(text, cls) {
   const el = $('rintro'); el.className = cls; el.innerHTML = ''; el.style.opacity = 1; el.style.transform = ''; const tok = el._tok = {};
   const line = document.createElement('div'); line.className = 'txt'; el.appendChild(line);
   const spans = [...text].map(ch => { const s = document.createElement('span'); s.textContent = ch === ' ' ? '\u00a0' : ch; line.appendChild(s); return s; });
+  // own compositor layers while the splash animates: the per-letter transforms then move layers instead of repainting the
+  // whole full-screen text block every frame (round calls and K.O. were 25-30 ms frames on integrated graphics)
+  el.style.willChange = 'transform, opacity'; line.style.willChange = 'transform'; for (const s of spans) s.style.willChange = 'transform, opacity';
   return { el, spans, tok, live: () => el._tok === tok };
 }
 function splashOut(sp, delay, dur = 300, grow = .35) {

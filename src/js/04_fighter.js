@@ -50,7 +50,7 @@ class Fighter {
     this.g = game; this.idx = idx; this.c = CHARS[key]; this.key = key;
     this.style = this.c.style || 'street'; this.ms = STYLE_MS[this.style]; this.alias = STYLE_ALIAS[this.style];
     const spec = alt ? Object.assign({}, this.c.spec, { topColor: 0x7a1e2a, pants: 0x2e2e38, inner: 0xd8d8d8 }) : this.c.spec;
-    this.h = makeHuman(spec, key); this.anim = new Animator(this.h);
+    this.h = makeHuman(spec, key); this.anim = new Animator(this.h); modelLook(this.h); // model fighters: skin / cloth shading, sharp textures
     this.rim = addRim(this.h, this.c.accent); this.fmats = flashMats(this.h.root); this.flashT = -1; this.jerk = 0; this.rigBase = this.h.rig.scale.x; this.sq = { v: 0, vel: 0 };
     game.scene.add(this.h.root);
     // contact shadow (keeps fighters grounded) + aura glow for a full meter
