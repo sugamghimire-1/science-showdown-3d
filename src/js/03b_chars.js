@@ -9,11 +9,11 @@ MOVES.dashStrike = { anim: [[0, 'guard'], [6, 'dash'], [10, 'shoulder'], [22, 's
     H({ f0: 26, f1: 31, limb: 'elR', dmg: 55, lvl: 'm', hs: 26, bs: 16, kb: 4.2, kd: true, stop: 10, pow: 1.6, r: .26 })], whoosh: 1.2 };
 
 // spec shorthand: g gender, sk skin, hr hair, hs hair style, fa facial, fc facial color, gl glasses, tp top, tc top color, in inner, ti tie, pa pants, sh shoe, so sole, sc scale, bu bulk
-const S = o => ({ gender: o.g || 'm', skin: o.sk, hair: o.hr, hairStyle: o.hs, facial: o.fa, facialColor: o.fc, glasses: o.gl, top: o.tp, topColor: o.tc, inner: o.in, tie: o.ti,
+const S = o => ({ gender: o.g || 'm', skin: o.sk, hair: o.hr, hairStyle: o.hs, facial: o.fa, facialColor: o.fc, glasses: o.gl, top: o.tp, shoeStyle: o.ss, topColor: o.tc, inner: o.in, tie: o.ti,
   pants: o.pa, shoe: o.sh, sole: o.so, scale: o.sc || 1, bulk: o.bu || 1, iris: o.ir, brow: o.br });
 const ROSTER = [
   { key: 'jensen', name: 'JENSEN', full: 'Jensen Huang', tag: 'Sells the chips. Keeps the jacket.', color: '#6dff4a',
-    spec: S({ sk: 0xe0ac8c, hr: 0x8c8c90, br: 0x26242a, hs: 'swept', tp: 'leather', tc: 0x121214, in: 0x1c1c1f, pa: 0x2a303c, sh: 0x0c0c0e, so: 0x262626, sc: .97 }),
+    spec: S({ sk: 0xe0ac8c, hr: 0x8c8c90, br: 0x26242a, hs: 'swept', tp: 'leather', tc: 0x121214, in: 0x1c1c1f, pa: 0x17171b, sh: 0x0c0c0e, so: 0x262626, sc: .97 }),
     sp: { name: 'CEO AGAIN STOCK CRASH', kind: 'drop', prop: 'stock', n: 1, dmg: 87, color: 0xff3030, scale: 1.4 },
     ult: { name: 'RTX ON — GPU STORM', line: 'R T X on!', rain: { prop: 'gpu', n: 10, dmg: 14, color: 0x6dff4a, scale: 1.6 }, fin: { type: 'slam', prop: 'chip', dmg: 150, color: 0x6dff4a, text: 'RTX ON' } },
     quotes: ['The more you buy, the more you save!', 'That was rendered in real time.'] },
@@ -53,7 +53,7 @@ const ROSTER = [
     ult: { name: 'SINGULARITY', line: 'Singularity!', rain: null, fin: { type: 'vortex', prop: 'blackhole', scale: 3, ticks: 8, tick: 15, dmg: 170, color: 0xffa040 } },
     quotes: ['Look up at the stars, not down at your feet.', 'You crossed the event horizon.'] },
   { key: 'elon', name: 'ELON', full: 'Elon Musk', tag: 'Rockets go up. Usually.', color: '#ff6a3a',
-    spec: S({ sk: 0xe6b494, hr: 0x3b2a20, hs: 'quiff', fa: 'stubble', tp: 'tee', tc: 0x16171a, pa: 0x232a3b, sh: 0x1a1a1c, so: 0xa8a8a8, sc: 1.03, bu: 1.1, ir: 0x3a5a6a }),
+    spec: S({ sk: 0xe6b494, hr: 0x3b2a20, hs: 'quiff', fa: 'stubble', ss: 'sneaker', tp: 'tee', tc: 0x16171a, pa: 0x232a3b, sh: 0x1a1a1c, so: 0xa8a8a8, sc: 1.03, bu: 1.1, ir: 0x3a5a6a }),
     sp: { name: 'ROCKET RAIN', kind: 'drop', prop: 'rocket', n: 5, dmg: 20, color: 0xff8a30, scale: 1.6 },
     ult: { name: 'MARS LANDING', line: 'Mars landing!', rain: { prop: 'rocket', n: 5, dmg: 20, color: 0xff8a30, scale: 2.4, from: 'side' }, fin: { type: 'slam', prop: 'starship', dmg: 200, color: 0xff7a20 } },
     quotes: ['Rapid unscheduled disassembly.', 'Next stop: Mars.'] },
@@ -73,7 +73,7 @@ const ROSTER = [
     ult: { name: 'BUG SWARM', line: 'Bug swarm!', rain: { prop: 'bug', n: 12, dmg: 12, color: 0x9aff60 }, fin: { type: 'blast', prop: 'bug', scale: 5, dmg: 140, color: 0x9aff60 } },
     quotes: ['It\'s easier to ask forgiveness than permission.', 'Bug removed.'] },
   { key: 'jobs', name: 'JOBS', full: 'Steve Jobs', tag: 'Black turtleneck, big reveals', color: '#e0e0e0',
-    spec: S({ sk: 0xe0b896, hr: 0x3a3028, hs: 'short', fa: 'stubble', gl: 'round', tp: 'turtleneck', tc: 0x111111, pa: 0x3a4a6a, sh: 0x9a9aa0, so: 0xe0e0e0 }),
+    spec: S({ sk: 0xe0b896, hr: 0x3a3028, hs: 'short', fa: 'stubble', gl: 'round', ss: 'sneaker', tp: 'turtleneck', tc: 0x111111, pa: 0x3a4a6a, sh: 0x9a9aa0, so: 0xe0e0e0 }),
     sp: { name: 'iPHONE THROW', kind: 'proj', prop: 'phone', dmg: 74, color: 0xffffff, speed: 8.5 },
     ult: { name: 'REALITY DISTORTION FIELD', line: 'Reality distortion field!', rain: null, fin: { type: 'vortex', prop: 'warp', scale: 3, ticks: 7, tick: 18, dmg: 160, color: 0xd0b0ff } },
     quotes: ['Stay hungry. Stay foolish.', 'One more thing… you lost.'] },
@@ -83,7 +83,7 @@ const ROSTER = [
     ult: { name: 'MONEY RAIN', line: 'Money rain!', rain: { prop: 'money', n: 14, dmg: 12, color: 0x60ff80 }, fin: { type: 'slam', prop: 'moneystack', dmg: 130, color: 0x60ff80 } },
     quotes: ['Your fighting style needs an update.', 'Success is a lousy teacher.'] },
   { key: 'torvalds', name: 'TORVALDS', full: 'Linus Torvalds', tag: 'Says exactly what he thinks', color: '#ffd23f',
-    spec: S({ sk: 0xefd0b8, hr: 0xc8b090, hs: 'short', gl: 'rect', tp: 'tee', tc: 0x2a3a5a, pa: 0x3a3a40, bu: 1.05 }),
+    spec: S({ sk: 0xefd0b8, hr: 0xc8b090, hs: 'short', gl: 'rect', ss: 'sneaker', tp: 'tee', tc: 0x2a3a5a, pa: 0x3a3a40, bu: 1.05 }),
     sp: { name: 'PENGUIN KICK', kind: 'rush', prop: 'penguin', dmg: 80, color: 0xffd23f, kick: true },
     ult: { name: 'OPEN SOURCE ARMY', line: 'Open source army!', rain: { prop: 'penguin', n: 10, dmg: 16, color: 0xffd23f, from: 'side', scale: 1.4 }, fin: { type: 'slam', prop: 'penguin', scale: 7, dmg: 130, color: 0xffd23f } },
     quotes: ['Talk is cheap. Show me the code.', 'Merged.'] },
@@ -108,7 +108,7 @@ const ROSTER = [
     ult: { name: 'CALL DROP SLAM', line: 'Call dropped!', rain: { prop: 'ring', n: 4, dmg: 20, color: 0xd8a0ff }, fin: { type: 'slam', prop: 'oldphone', dmg: 200, color: 0xd8a0ff } },
     quotes: ['Mr. Watson, come here.', 'Your call has been dropped.'] },
   { key: 'altman', name: 'ALTMAN', full: 'Sam Altman', tag: 'Runs the chatbot company', color: '#10e0a0',
-    spec: S({ sk: 0xefcdb4, hr: 0x6a5040, hs: 'short', tp: 'sweater', tc: 0x5a5a5e, in: 0x3a3a3e, pa: 0x2a3a5a, sh: 0xd8d8d8, so: 0xf0f0f0, sc: .95 }),
+    spec: S({ sk: 0xefcdb4, hr: 0x6a5040, hs: 'short', ss: 'sneaker', tp: 'sweater', tc: 0x5a5a5e, in: 0x3a3a3e, pa: 0x2a3a5a, sh: 0xd8d8d8, so: 0xf0f0f0, sc: .95 }),
     sp: { name: 'PROMPT ATTACK', kind: 'proj', prop: 'bubble', dmg: 74, color: 0x10e0a0, speed: 7 },
     ult: { name: 'AI HALLUCINATION CLONE', line: 'Hallucination clones!', rain: null, fin: { type: 'clones', n: 4, tick: 50, dmg: 90, color: 0x10e0a0 } },
     quotes: ['That outcome was well within the distribution.', 'Scaling up.'] },
@@ -118,7 +118,7 @@ const ROSTER = [
     ult: { name: 'CHROME THROW', line: 'Chrome throw!', rain: null, fin: { type: 'throw', prop: 'ball', dmg: 270, color: 0xffcc33 } },
     quotes: ['Found you.', 'Top result: me.'] },
   { key: 'zuck', name: 'ZUCKERBERG', full: 'Mark Zuckerberg', tag: 'Moves fast, breaks things', color: '#4a8cff',
-    spec: S({ sk: 0xf0d0b8, hr: 0x4a3428, hs: 'curly', tp: 'hoodie', tc: 0x6a6a70, in: 0x2a2a2e, pa: 0x2a3a5a, sh: 0xd8d8d8, so: 0xf0f0f0 }),
+    spec: S({ sk: 0xf0d0b8, hr: 0x4a3428, hs: 'curly', ss: 'sneaker', tp: 'hoodie', tc: 0x6a6a70, in: 0x2a2a2e, pa: 0x2a3a5a, sh: 0xd8d8d8, so: 0xf0f0f0 }),
     sp: { name: 'LIKE SLAP', kind: 'rush', prop: 'like', dmg: 72, color: 0x4a8cff, slap: true },
     ult: { name: 'METAVERSE TRAP', line: 'Welcome to the metaverse!', rain: null, fin: { type: 'vortex', prop: 'cage', ticks: 6, tick: 20, dmg: 150, color: 0x4a8cff } },
     quotes: ['Move fast and break things.', 'Liked and subscribed.'] },

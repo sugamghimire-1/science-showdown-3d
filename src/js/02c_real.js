@@ -176,56 +176,131 @@ const realRes = () => { const L = gfxSculptLevel(); return L === 'low' ? 1.6 : L
 
 // ---------- body ----------
 const BODY_BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'shL', 'elL', 'haL', 'shR', 'elR', 'haR', 'thL', 'knL', 'ftL', 'thR', 'knR', 'ftR'];
-const bodyKey = (F, B, res) => 'body|' + F + '|' + B.toFixed(2) + '|' + res;
-function realBody(F, B, J) {
-  const key = bodyKey(F, B, realRes());
+const bodyKey = (F, B, res, top) => 'body5c|' + F + '|' + B.toFixed(2) + '|' + res + '|' + (top || 'tee');
+function realBody(F, B, J, top) {
+  const key = bodyKey(F, B, realRes(), top);
   if (REAL_CACHE[key]) return REAL_CACHE[key];
-  return (REAL_CACHE[key] = bodyFromData(bodyData(F, B, J, realRes())));
+  return (REAL_CACHE[key] = bodyFromData(bodyData(F, B, J, realRes(), { top: top || 'tee' })));
 }
 function bodyFromData(d) {
   const g = meshGeometry(d, 7);
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(d.si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(d.sw, 4));
   g.setAttribute('color', aoColor(d.A, d.P.length / 3));
-  return { g, dom: d.dom, along: d.along, P: d.P, I: d.I, proxy: clusterGeo(d.P, d.I, .03, d.si, d.sw) };
+  return { g, dom: d.dom, along: d.along, P: d.P, I: d.I, reg: d.reg, G: d.O && d.J ? garmentCtx(d.O, d.J) : null, proxy: clusterGeo(d.P, d.I, .03, d.si, d.sw) };
 }
-function bodyData(F, B, J, res) {
-  const W = F ? 1.04 : B, sh = (n) => J[n];
-  const pr = [];
-  // torso
-  pr.push(PE(0, .955, -.005, F ? .168 : .152 * W, .112, .112 * W, .06));
-  for (const s of [-1, 1]) pr.push(PE(s * .07, .9, -.05, .08 * W, .082, .068, .05)); // glutes
-  pr.push(PE(0, 1.12, 0, F ? .118 : .13 * B, .15, F ? .098 : .106 * B, .07)); // waist (narrow → V-taper)
-  pr.push(PE(0, 1.36, 0, F ? .152 : .195 * B, .15, F ? .115 : .122 * B, .07));
-  pr.push(PE(0, 1.41, -.02, F ? .155 : .19 * B, .11, F ? .095 : .105 * B, .06));
-  for (const s of [-1, 1]) pr.push(F ? PE(s * .066, 1.335, .07, .064, .06, .056, .04) : PE(s * .07, 1.375, .06, .075, .058, .05, .05)); // pecs / bust
-  pr.push(PE(0, 1.5, -.012, F ? .11 : .13 * B, .055, F ? .068 : .078 * B, .05)); // trapezius
-  pr.push(PC([0, 1.46, 0], [0, 1.66, .012], F ? .05 : .058, F ? .043 : .05, .05)); // neck
-  // arms
+// bone segments of the bind pose (skin weights and garment zones share them)
+function bodySegs(J) {
+  const segs = { hips: [[0, .88, 0], [0, 1.03, 0]], spine: [[0, 1.03, 0], [0, 1.22, 0]], chest: [[0, 1.22, 0], [0, 1.5, 0]], neck: [[0, 1.5, 0], [0, 1.6, 0]], head: [[0, 1.6, 0], [0, 1.72, 0]] };
   for (const L of ['L', 'R']) {
-    const S = sh('sh' + L), E = sh('el' + L), H = sh('ha' + L), fk = F ? .84 : 1;
-    pr.push(PE(S[0], S[1] - .015, S[2], .06 * (F ? .85 : B), .064, .062 * (F ? .88 : 1), .04)); // deltoid
-    pr.push(PC(S, E, .05 * (F ? .86 : B), .043 * fk, .03));
-    pr.push(PC(E, H, .045 * fk, .032 * fk, .025));
-    const m = [E[0] + (H[0] - E[0]) * .25, E[1] + (H[1] - E[1]) * .25, E[2] + .004]; pr.push(PE(m[0], m[1], m[2], .043 * fk, .055, .041 * fk, .025)); // forearm muscle
-  }
-  // legs
-  for (const L of ['L', 'R']) {
-    const T = sh('th' + L), K = sh('kn' + L), A = sh('ft' + L), lk = F ? .9 : B;
-    pr.push(PC(T, K, .102 * lk, .066, .05));
-    pr.push(PC(K, A, .064 * (F ? .9 : 1), .045 * (F ? .9 : 1), .04));
-    pr.push(PE(K[0] + (A[0] - K[0]) * .3, K[1] + (A[1] - K[1]) * .3, K[2] - .022, .053 * (F ? .9 : 1), .11, .058 * (F ? .9 : 1), .04)); // calf
-  }
-  const f = makeSDF(pr), h = .0095 * res;
-  const m = surfaceNets(f, [-.72, .03, -.24], [.72, 1.7, .25], h);
-  // skin weights: distance to bone segments in the bind pose
-  const segs = {
-    hips: [[0, .88, 0], [0, 1.03, 0]], spine: [[0, 1.03, 0], [0, 1.22, 0]], chest: [[0, 1.22, 0], [0, 1.5, 0]], neck: [[0, 1.5, 0], [0, 1.6, 0]], head: [[0, 1.6, 0], [0, 1.72, 0]],
-  };
-  for (const L of ['L', 'R']) {
-    const S = sh('sh' + L), E = sh('el' + L), H = sh('ha' + L), T = sh('th' + L), K = sh('kn' + L), A = sh('ft' + L);
+    const S = J['sh' + L], E = J['el' + L], H = J['ha' + L], T = J['th' + L], K = J['kn' + L], A = J['ft' + L];
     segs['sh' + L] = [S, E]; segs['el' + L] = [E, H]; segs['ha' + L] = [H, [H[0] + (H[0] - E[0]) * .4, H[1] + (H[1] - E[1]) * .4, H[2]]];
     segs['th' + L] = [T, K]; segs['kn' + L] = [K, A]; segs['ft' + L] = [A, [A[0], A[1] - .05, A[2] + .1]];
   }
+  return segs;
+}
+// ---------- garments, sculpted into the body as real thickness ----------
+// Every outfit is a distance offset on the body: jackets stand ~1 cm off the shirt, hems and cuffs are real steps,
+// collars and lapels are raised folds, an open jacket shows the tee recessed inside it, trousers hang straight from
+// the knee, ribbed hems/cuffs and joint creases are small grooves. The same zone test picks each vertex's material,
+// so colour borders sit exactly on the hems. Detail is shape at the existing mesh density (no extra triangles).
+function garmentCtx(O, J) {
+  const s = bodySegs(J), list = BODY_BONES.map(b => s[b]);
+  return { O: O || {}, S: list, reg: 1, bi: 0, bt: 0 };
+}
+function garmentAt(G, x, y, z) {
+  const S = G.S, top = G.O.top || 'tee';
+  let bi = 0, bt = 0, bd = 1e9;
+  for (let i = 0; i < S.length; i++) {
+    const a = S[i][0], b = S[i][1], bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2];
+    let t = ((x - a[0]) * bx + (y - a[1]) * by + (z - a[2]) * bz) / (bx * bx + by * by + bz * bz); t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = x - a[0] - bx * t, dy = y - a[1] - by * t, dz = z - a[2] - bz * t, d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < bd) { bd = d2; bi = i; bt = t; }
+  }
+  G.bi = bi; G.bt = bt;
+  const ss = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, ax = Math.abs(x);
+  const torso = bi <= 2, neck = bi === 3 || bi === 4, upper = bi === 5 || bi === 8, fore = bi === 6 || bi === 9, hand = bi === 7 || bi === 10;
+  const thigh = bi === 11 || bi === 14, shin = bi === 12 || bi === 15, foot = bi === 13 || bi === 16;
+  const jacket = top === 'leather' || top === 'suit' || top === 'uniform', knit = top === 'sweater' || top === 'turtleneck' || top === 'hoodie';
+  const long = top !== 'tee', robe = top === 'dress' || top === 'robe';
+  const hem = top === 'suit' ? .87 : top === 'uniform' ? .9 : top === 'leather' ? .955 : knit ? .97 : robe ? .8 : 1.0; // where the top ends over the trousers
+  const TH = top === 'leather' ? .011 : top === 'suit' || top === 'uniform' ? .008 : top === 'hoodie' ? .012 : top === 'sweater' ? .007 : top === 'turtleneck' ? .005 : robe ? .004 : .0035;
+  const rib = (k) => -.0011 * (1 + Math.sin(Math.atan2(x, z) * k)); // vertical ribbing
+  let reg = 1, th = 0;
+  if (hand) { reg = 0; th = 0; }
+  else if (shin || foot || ((thigh || bi === 0) && y < hem)) { // trousers (the hem is level: the groin is nearer the thigh bones, which made a V)
+    reg = robe && !(shin || foot) ? 1 : 3;
+    th = .006 + (shin ? .011 * Math.pow(bt, 1.2) : 0); // straight-leg drape below the knee
+    if (thigh && bt > .8 || shin && bt < .14) th += .0014 * Math.sin((thigh ? bt - .8 : bt + .2) * 70) * (z < 0 ? 1.4 : .5); // knee creases (mostly behind)
+    if (shin && bt > .86) th += .0016 * Math.sin(y * 260) + .002; // the break: folds where the hem sits on the shoe
+    if (bi === 0) th += .002 * ss(.985, 1.0, y) * (1 - ss(1.02, 1.035, y)); // waistband
+    if (foot) th = .002;
+  } else if (neck) {
+    if (top === 'turtleneck' || top === 'hoodie') { reg = y < 1.62 ? 1 : 0; th = reg ? (top === 'turtleneck' ? .009 + .0014 * Math.sin(y * 330) : .006) * (1 - ss(1.6, 1.62, y)) : 0; }
+    else if (top === 'leather' && y < 1.565 && z < .03 - (y - 1.46) * .3) { reg = 1; th = .011 * (1 - ss(1.55, 1.565, y)) + .002; } // biker collar standing up at the back and sides
+    else if ((top === 'suit' || top === 'uniform') && y < 1.53 && z < -.005) { reg = 1; th = .009 * (1 - ss(1.515, 1.53, y)); } // jacket collar behind the neck
+    else { reg = y < 1.535 ? (['tee', 'sweater', 'dress', 'robe'].includes(top) ? 1 : 2) : 0;
+      th = reg ? .003 + (y > 1.505 ? .003 : 0) : 0; } // shirt collar band with a folded edge
+  } else if (upper || fore) { // sleeves
+    if (top === 'tee' && (fore || bt > .45)) { reg = 0; th = 0; }
+    else {
+      reg = 1; th = TH * .78;
+      if (top === 'tee') th += .0025 * ss(.36, .44, bt); // sleeve hem
+      if (fore && bt > .84) th += knit ? .002 + rib(70) : jacket ? .0025 : .0015; // cuffs
+      if (fore && bt < .18 || upper && bt > .86) th += .0015 * Math.sin((fore ? bt : bt - 1) * 55) * (z > 0 ? 1.2 : .4); // elbow creases (inside of the arm)
+      if (upper && bt < .12) th += .001; // shoulder seam
+    }
+  } else { // torso above the hem
+    reg = 1; th = TH;
+    const open = top === 'leather' ? (z > .02 && y > 1.0 && ax < .052 + (y - 1.03) * .06) : (top === 'suit' && z > .02 && y > 1.28 && ax < (y - 1.26) * .5);
+    if (open) { reg = 2; th = .0035; } // shirt / tee showing inside the open jacket
+    else if (top === 'leather' || top === 'suit') { // lapels: a raised fold along the opening edge, widest at the chest
+      const e = top === 'leather' ? ax - (.052 + (y - 1.03) * .06) : ax - (y - 1.26) * .5;
+      const lw = top === 'leather' ? .045 : .036; // lapel width: a folded-back panel with a crisp outer edge
+      if (z > 0 && e > 0 && e < lw + .006 && y > (top === 'leather' ? 1.2 : 1.27)) th += .0055 * (1 - ss(lw - .004, lw + .002, e)) * ss(top === 'leather' ? 1.2 : 1.27, top === 'leather' ? 1.26 : 1.31, y) * (1 - .3 * e / lw);
+    }
+    if (bi === 0 || bi === 1 && y < hem + .03) { const band = 1 - ss(hem + .025, hem + .035, y); th += band * (knit ? .0015 + rib(90) : .0018); } // hem step (+ ribbed band on knits)
+    if (top === 'hoodie' && z > .05 && y > 1.02 && y < 1.15 && ax < .1) th += .004 * ss(.1, .085, ax); // kangaroo pocket
+    if (top === 'leather' && y < hem) { reg = 3; th = .006; }
+  }
+  G.reg = reg; return th;
+}
+function bodyData(F, B, J, res, O) {
+  const W = F ? 1.04 : B, sh = (n) => J[n], mk = F ? .55 : 1; // mk: how much muscle definition
+  const pr = [];
+  // torso
+  pr.push(PE(0, .955, -.005, F ? .17 : .152 * W, .112, .112 * W, .06));
+  for (const s of [-1, 1]) pr.push(PE(s * .07, .9, -.05, .08 * W, .082, .068, .05)); // glutes
+  pr.push(PE(0, 1.12, 0, F ? .115 : .13 * B, .15, F ? .096 : .106 * B, .07)); // waist (narrow → V-taper)
+  pr.push(PE(0, 1.36, 0, F ? .152 : .195 * B, .15, F ? .115 : .122 * B, .07));
+  pr.push(PE(0, 1.41, -.02, F ? .155 : .19 * B, .11, F ? .095 : .105 * B, .06));
+  for (const s of [-1, 1]) pr.push(F ? PE(s * .066, 1.335, .07, .064, .06, .056, .04) : PE(s * .07, 1.375, .06, .078, .06, .052, .05)); // pecs / bust
+  for (const s of [-1, 1]) pr.push(PE(s * .108 * W, 1.25, -.03, .05 * W * mk + .01, .13, .05, .06)); // lats: the V from the armpit to the waist
+  pr.push(PE(0, 1.17, .05, .085 * B, .09, .04 * mk + .01, .05)); // abdomen
+  pr.push(PE(0, 1.5, -.012, F ? .11 : .135 * B, .058, F ? .068 : .08 * B, .05)); // trapezius
+  for (const s of [-1, 1]) pr.push(PC([s * .02, 1.495, .045], [s * .15 * W, 1.52, .02], .016, .014, .03)); // collarbones
+  pr.push(PC([0, 1.46, 0], [0, 1.66, .012], F ? .05 : .058, F ? .043 : .05, .05)); // neck
+  // arms
+  for (const L of ['L', 'R']) {
+    const S = sh('sh' + L), E = sh('el' + L), H = sh('ha' + L), fk = F ? .84 : 1, at = (u, dz) => [S[0] + (E[0] - S[0]) * u, S[1] + (E[1] - S[1]) * u, S[2] + (E[2] - S[2]) * u + dz];
+    pr.push(PE(S[0] * .96, S[1] - .022, S[2], .056 * (F ? .84 : B), .064, .058 * (F ? .88 : 1), .04)); // deltoid (rounded shoulder cap, not a pad)
+    pr.push(PC(S, E, .048 * (F ? .86 : B), .04 * fk, .03));
+    const bc = at(.5, .016), tr = at(.42, -.016); pr.push(PE(bc[0], bc[1], bc[2], .034 * B * fk, .07, .033 * fk, .03)); pr.push(PE(tr[0], tr[1], tr[2], .036 * B * fk, .085, .034 * fk, .03)); // biceps / triceps
+    pr.push(PC(E, H, .044 * fk, .03 * fk, .025));
+    const m = [E[0] + (H[0] - E[0]) * .25, E[1] + (H[1] - E[1]) * .25, E[2] + .004]; pr.push(PE(m[0], m[1], m[2], .043 * fk, .058, .041 * fk, .025)); // forearm muscle
+  }
+  // legs
+  for (const L of ['L', 'R']) {
+    const T = sh('th' + L), K = sh('kn' + L), A = sh('ft' + L), lk = F ? .9 : B, at = (u, dz) => [T[0] + (K[0] - T[0]) * u, T[1] + (K[1] - T[1]) * u, T[2] + (K[2] - T[2]) * u + dz];
+    pr.push(PC(T, K, .1 * lk, .062, .05));
+    const q = at(.38, .022), hm = at(.42, -.026); pr.push(PE(q[0], q[1], q[2], .07 * lk, .15, .066, .05)); pr.push(PE(hm[0], hm[1], hm[2], .066 * lk, .14, .06, .05)); // quads / hamstrings
+    pr.push(PE(K[0], K[1] + .005, K[2] + .034, .032, .036, .024, .03)); // kneecap
+    pr.push(PC(K, A, .062 * (F ? .9 : 1), .04 * (F ? .9 : 1), .04));
+    pr.push(PE(K[0] + (A[0] - K[0]) * .3, K[1] + (A[1] - K[1]) * .3, K[2] - .024, .055 * (F ? .9 : 1), .11, .06 * (F ? .9 : 1), .04)); // calf
+  }
+  const G = garmentCtx(O, J);
+  const f = makeSDF(pr, (d, x, y, z) => d > .03 ? d - .008 : d - garmentAt(G, x, y, z)), h = .0095 * res;
+  const m = surfaceNets(f, [-.72, .03, -.26], [.72, 1.7, .27], h);
+  const segs = bodySegs(J);
   const nv = m.P.length / 3, si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), dom = new Uint8Array(nv), along = new Float32Array(nv);
   const segD = (x, y, z, a, b) => { const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2]; let t = ((x - a[0]) * bx + (y - a[1]) * by + (z - a[2]) * bz) / (bx * bx + by * by + bz * bz); t = clamp(t, 0, 1); return [Math.hypot(x - a[0] - bx * t, y - a[1] - by * t, z - a[2] - bz * t), t]; };
   const ws = new Float32Array(BODY_BONES.length), ts = new Float32Array(BODY_BONES.length);
@@ -237,12 +312,43 @@ function bodyData(F, B, J, res) {
     dom[v] = order[0]; along[v] = ts[order[0]];
   }
   const A = bakeAO(f, m.P, m.N, [.015, .035, .07, .12], .85);
-  return { P: m.P, N: m.N, I: m.I, si, sw, dom, along, A };
+  const reg = new Uint8Array(nv); for (let v = 0; v < nv; v++) { garmentAt(G, m.P[v * 3], m.P[v * 3 + 1], m.P[v * 3 + 2]); reg[v] = G.reg; }
+  return { P: m.P, N: m.N, I: m.I, si, sw, dom, along, A, reg, O: O || { top: 'tee' }, J };
+}
+// ---------- shoes: a sculpted upper (heel counter, vamp, toe box, ankle opening, lace panel) on a separate sole ----------
+// ft-bone space: ankle at the origin, toes along +z, the floor at y ≈ -.068 (same contact height as before)
+const SHOE_CACHE = {};
+function realShoe(style, F) {
+  const key = style + '|' + (F ? 1 : 0); if (SHOE_CACHE[key]) return SHOE_CACHE[key];
+  const sn = style === 'sneaker', w = F ? .9 : 1, top = sn ? -.046 : -.056, h = .0068;
+  const ss = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const up = [
+    PE(0, -.03, -.03, .04 * w, .036, .045, .02), // heel counter
+    PC([0, -.034, -.01], [0, top + .012, .125], (sn ? .047 : .042) * w, (sn ? .036 : .028) * w, .03), // vamp
+    PE(0, top + .014, .135, (sn ? .046 : .04) * w, sn ? .026 : .02, sn ? .052 : .058, .02), // toe box (dress: longer, lower, slimmer)
+    PC([0, -.045, -.012], [0, .008, -.008], .045 * w, .043 * w, .02), // ankle collar
+  ];
+  const fu = makeSDF(up, (d, x, y, z) => {
+    d = smax(d, top - y, .004); // the upper stands on the sole
+    if (y > -.004 && Math.abs(x) < .04 && z > -.04 && z < .05) d = smax(d, .036 * w - Math.hypot(x, (z + .005) * 1.1), .006); // ankle opening
+    if (z > -.01 && z < .1) d -= ((sn ? .0022 : .0012) + (sn ? .0008 * Math.sin(z * 260) : 0)) * ss(.03, .018, Math.abs(x)) * ss(-.01, .005, z) * (1 - ss(.08, .1, z)); // tongue / lace panel (sneakers: laced rows)
+    if (z > .1) d -= .0014 * ss(.1, .11, z) * ss(top + .03, top + .02, y); // toe cap seam ridge
+    return d;
+  });
+  const fs = makeSDF([PE(0, (top - .068) / 2, .045, (sn ? .052 : .046) * w, (top + .068) / 2 + .01, (sn ? .136 : .14), .01)], (d, x, y, z) => {
+    d = smax(d, y - top - .001, .002); d = smax(d, -.068 - y, .002); // flat top and tread
+    if (!sn) d = smax(d, -.068 + .007 * ss(-.012, .006, z) * (1 - ss(.06, .085, z)) - y, .002); // dress shoe: heel block with the arch lifted behind the ball of the foot
+    else d -= .0007 * Math.sin(Math.atan2(x, (z - .045) * .4) * 40) * ss(-.064, -.056, y); // sneaker midsole ribs
+    return d;
+  });
+  const mk = (f, lo, hi) => { const m = surfaceNets(f, lo, hi, h); const g = meshGeometry(m, 9); g.setAttribute('color', aoColor(bakeAO(f, m.P, m.N, [.006, .014, .03], .7), m.P.length / 3)); return g; };
+  return (SHOE_CACHE[key] = { upper: mk(fu, [-.065, top - .004, -.09], [.065, .025, .2]), sole: mk(fs, [-.065, -.075, -.1], [.065, top + .006, .2]) });
 }
 // material regions per character: 0 skin · 1 top · 2 inner (shirt/tee) · 3 pants
 function bodyRegions(body, spec) {
   const top = spec.top || 'tee', long = top !== 'tee', P = body.P, nv = P.length / 3, reg = new Uint8Array(nv);
-  const regionAt = (b, x, y, z, t) => {
+  const G = body.G;
+  const regionAt = G ? (b, x, y, z) => (garmentAt(G, x, y, z), G.reg) : (b, x, y, z, t) => {
     let r = 1;
     if (b === 'head' || b === 'neck') r = (top === 'turtleneck' || top === 'hoodie') && y < 1.62 ? 1 : y < 1.535 ? (['tee', 'sweater', 'dress', 'robe'].includes(top) ? 1 : 2) : 0;
     else if (b === 'hips') r = top === 'dress' || top === 'robe' ? 1 : (y > 1.0 && z > -.2 && top !== 'leather' ? 1 : 3);
@@ -256,7 +362,8 @@ function bodyRegions(body, spec) {
     }
     return r;
   };
-  for (let v = 0; v < nv; v++) reg[v] = regionAt(BODY_BONES[body.dom[v]], P[v * 3], P[v * 3 + 1], P[v * 3 + 2], body.along[v]);
+  if (G && body.reg) reg.set(body.reg);
+  else for (let v = 0; v < nv; v++) reg[v] = regionAt(BODY_BONES[body.dom[v]], P[v * 3], P[v * 3 + 1], P[v * 3 + 2], body.along[v]);
   // Smooth borders: every edge whose ends lie in different regions is cut where the rule really changes (bisection),
   // and border triangles are split along those cuts. Whole triangles used to snap to one side: a sawtooth collar/cuff/waist.
   // Both triangles on an edge share its cut vertex, so there are no cracks.
@@ -541,7 +648,8 @@ function realSkeleton(spec, root, rig, j) {
 function realParts(spec, key, res) {
   const F = spec.gender === 'f', B = spec.bulk || 1, hp = headParams(key || '', spec), w = +(hp.w).toFixed(2), parts = [];
   const root = new THREE.Group(), rig = new THREE.Group(); root.add(rig);
-  parts.push([bodyKey(F, F ? 1 : B, res), 'body', [F, F ? 1 : B, realSkeleton(spec, root, rig, {}), res]]);
+  const top = spec.top || 'tee';
+  parts.push([bodyKey(F, F ? 1 : B, res, top), 'body', [F, F ? 1 : B, realSkeleton(spec, root, rig, {}), res, { top }]]);
   parts.push([headKey(hp, res), 'head', [hp, res]]);
   parts.push([hairKey(spec.hairStyle || 'short', w, res), 'hair', [spec.hairStyle || 'short', w, res]]);
   if (spec.facial && spec.facial !== 'stubble') parts.push([beardKey(spec.facial, res), 'beard', [spec.facial, res]]);
@@ -663,7 +771,7 @@ function makeRealHuman(spec, key) {
   // the full-res sculpt is drawn only in the main pass; a coarse copy (~10x fewer triangles) casts its shadow
   const shadowOnly = (parent, geo) => { if (!geo) return; const o = new THREE.Mesh(geo, SHADOW_PROXY_MAT); o.castShadow = true; o.receiveShadow = false; o.userData.shadowProxy = true; parent.add(o); };
   const J = realSkeleton(spec, root, rig, j), { hips, spine, chest, head } = j;
-  const body = realBody(F, F ? 1 : B, J);
+  const body = realBody(F, F ? 1 : B, J, top);
   const bones = BODY_BONES.map(n => { const b = new THREE.Bone(); j[n].add(b); return b; });
   const skin = new THREE.SkinnedMesh(bodyRegions(body, spec), [M.skin, M.top, M.inner, M.pants]);
   skin.castShadow = false; skin.receiveShadow = true; skin.frustumCulled = false; rig.add(skin);
@@ -724,26 +832,25 @@ function makeRealHuman(spec, key) {
   // ----- hands + shoes -----
   const hands = {};
   for (const s of [1, -1]) { const L = s === 1 ? 'L' : 'R'; hands[L] = buildHand(j['ha' + L], s, M, add, F ? .82 : .95); poseHand(hands[L], 0);
-    if (top !== 'tee') add(j['el' + L], new THREE.CylinderGeometry(.039, .038, .03, 16), top === 'leather' ? M.top : ['suit', 'uniform'].includes(top) ? M.inner : M.top, 0, -.228, 0); }
-  for (const s of [1, -1]) { const L = s === 1 ? 'L' : 'R'; const ft = j['ft' + L];
-    add(ft, ell(.05, .042, .125), M.shoe, 0, -.028, .045); add(ft, new THREE.CylinderGeometry(.049, .047, .022, 28).scale(1, 1, 2.5), M.sole, 0, -.057, .045); add(ft, new THREE.CylinderGeometry(.049, .052, .05, 16), M.shoe, 0, -.005, -.005); }
+    if (['suit', 'uniform'].includes(top)) add(j['el' + L], new THREE.CylinderGeometry(.0335, .033, .022, 18, 1, true), M.inner, 0, -.236, 0).material.side = THREE.DoubleSide; } // shirt cuff showing past the jacket sleeve
+  const shoe = realShoe(spec.shoeStyle || 'dress', F);
+  for (const s of [1, -1]) { const L = s === 1 ? 'L' : 'R'; const ft = j['ft' + L]; add(ft, shoe.upper, M.shoe); add(ft, shoe.sole, M.sole); }
   // ----- clothing details -----
   const front = F ? .12 : .128 * B;
   // the sculpted chest's real front surface at (x, y) in chest space: trims used to sit at a fixed depth and floated 2-3 cm off the body
   const CY = J.chest[1], BP = body.P;
   const frontZ = (x, y, r = .013) => { const ry = CY + y; let best = -1; for (let v = 0; v < BP.length; v += 3) { const dx = BP[v] - x, dy = BP[v + 1] - ry; if (dx < r && dx > -r && dy < r && dy > -r && BP[v + 2] > best) best = BP[v + 2]; } return best > 0 ? best : front; };
-  if (top === 'leather') { // open leather jacket: folded collar, lapels, zip edges, hem band
+  // collar, lapels, hems and cuffs are sculpted into the body (garmentAt); only hardware is added here
+  if (top === 'leather') { // open biker jacket: zip teeth along both opening edges, slanted hand-warmer pocket welts
     for (const s of [-1, 1]) {
-      add(chest, new THREE.BoxGeometry(.05, .13, .006), M.top, s * .075, .19, frontZ(s * .075, .19) + .002, -.32, s * .1, s * .3); // lapel, lying on the chest
-      for (let k = 0; k < 8; k++) { const y = -.17 + (k + .5) * .055, x = s * (.067 - (y - .045) * .05); add(chest, new THREE.BoxGeometry(.0035, .057, .004), M.metal, x, y, frontZ(x, y, .009) + .001); } // zip edge, following the body
-      add(chest, new THREE.BoxGeometry(.05, .004, .004), M.dark, s * .12, .0, frontZ(s * .12, 0) - .001, 0, s * -.35, 0); // pocket seam
+      for (let k = 0; k < 8; k++) { const y = -.17 + (k + .5) * .052, x = s * (.052 + (CY + y - 1.03) * .06 + .004); add(chest, new THREE.BoxGeometry(.004, .054, .003), M.metal, x, y, frontZ(x, y, .009) + .0005); }
+      add(chest, new THREE.BoxGeometry(.055, .005, .003), M.dark, s * .115, -.03, frontZ(s * .115, -.03) + .0005, 0, 0, s * -.9); // pocket welt
     }
-    add(chest, new THREE.TorusGeometry(.066, .008, 6, 24, Math.PI * 1.15), M.top, 0, .272, -.012, -(Math.PI / 2 - .2), 0, -Math.PI * .075).scale.set(1, 1, 1.8); // back collar (was flipped to the FRONT of the neck)
-    add(spine, new THREE.TorusGeometry(1, .05, 8, 30), M.top, 0, -.085, -.004, Math.PI / 2).scale.set(.15 * B, .113 * B, .22); // hem band
   }
   if (['suit', 'uniform'].includes(top)) {
     if (top === 'suit' && spec.tie !== null) { add(chest, new THREE.BoxGeometry(.03, .2, .008), M.tie, 0, .09, frontZ(0, .09, .03) + .004, -.06); add(chest, new THREE.BoxGeometry(.03, .025, .016), M.tie, 0, .2, frontZ(0, .2) + .004); }
-    for (const s of [-1, 1]) for (let k = 0; k < 4; k++) { // lapel in 4 pieces that follow the chest's curve (one flat plank stuck out)
+    if (top === 'suit') for (let i = 0; i < 2; i++) add(chest, new THREE.CylinderGeometry(.0065, .0065, .003, 12), M.dark, 0, -.02 - i * .07, frontZ(0, -.02 - i * .07, .02) + .0025, Math.PI / 2); // jacket buttons
+    if (top === 'uniform') for (const s of [-1, 1]) for (let k = 0; k < 4; k++) { // lapel in 4 pieces that follow the chest's curve (one flat plank stuck out)
       const u = (k - 1.5) * .043, x = s * .05 - s * Math.sin(.32) * u, y = .15 + Math.cos(.32) * u;
       add(chest, new THREE.BoxGeometry(.05, .046, .005), M.top, x, y, frontZ(x, y, .012) + .0025, -.1, 0, s * .32);
     }
@@ -756,7 +863,7 @@ function makeRealHuman(spec, key) {
     const sk = add(hips, g, M.top.clone(), 0, .08, 0, 0, Math.PI, 0); sk.material.side = THREE.DoubleSide; // seam at the back
   }
   if (top === 'hoodie') add(chest, new THREE.TorusGeometry(.085, .04, 10, 20, Math.PI * 1.3), M.top, 0, .27, -.05, Math.PI / 2 + .3, 0, Math.PI * 1.15);
-  if (!['robe', 'dress', 'leather'].includes(top)) add(hips, new THREE.TorusGeometry(1, .07, 8, 32), M.belt, 0, .06, 0, Math.PI / 2).scale.set(.16 * (F ? 1.02 : B), .116 * (F ? 1.02 : B), .16);
+  if (top === 'tee') add(hips, new THREE.TorusGeometry(1, .07, 8, 32), M.belt, 0, .06, 0, Math.PI / 2).scale.set(.16 * (F ? 1.02 : B), .116 * (F ? 1.02 : B), .16);
   mergeStaticMeshes(root, [face, hands]);
   root.traverse(o => {
     if (!o.isMesh) return; o.frustumCulled = false; const g = o.geometry; if (g) g.userData.keep = g.userData.keep || false;
