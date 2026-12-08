@@ -249,6 +249,21 @@ window.__dbg = { THREE, camera, scene, POSES, MOVES, Menu, loadStage, renderer, 
     views.forEach((v, i) => { r.setViewport(i * W, 0, W, W * 1.25); r.setScissor(i * W, 0, W, W * 1.25); cam.aspect = .8; cam.fov = v[5]; cam.updateProjectionMatrix(); cam.position.set(hp.x + v[0], hp.y + v[1], hp.z + v[2]); cam.lookAt(hp.x + v[3], hp.y + v[4], hp.z); r.render(sc, cam); });
     const url = r.domElement.toDataURL('image/jpeg', .88); disposeTree(h.root); r.dispose(); r.forceContextLoss?.(); return url;
   },
+  // full-body check sheet: front, 3/4, back, torso close-up. pose = a pose name, or [move, frame] to freeze mid-move
+  bodyshot(key, pose = 'guard', W = 360) {
+    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W * 4, W * 1.5, false); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.setScissorTest(true);
+    const sc = new THREE.Scene(); sc.environment = scene.environment; sc.background = new THREE.Color(0x40444c);
+    sc.add(new THREE.HemisphereLight(0xcfd8ff, 0x302820, .9)); const k1 = new THREE.DirectionalLight(0xfff0e0, 2.6); k1.position.set(1.5, 2.5, 3); sc.add(k1); const k2 = new THREE.DirectionalLight(0x6ab8ff, 1.4); k2.position.set(-3, 2, -2); sc.add(k2);
+    const c = ROSTER.find(q => q.key === key), h = makeHuman(c.spec, key); sc.add(h.root);
+    const A = new Animator(h);
+    if (Array.isArray(pose)) { const mv = MOVES[pose[0]], an = mv.anim; let p = an[0][1]; for (const e of an) if (e[0] <= pose[1]) p = e[1]; A.target('guard'); for (let i = 0; i < 30; i++) A.apply(1 / 30, 30); A.target(p); for (let i = 0; i < 4; i++) A.apply(1 / 60, 30); }
+    else { A.target(pose); for (let i = 0; i < 60; i++) A.apply(1 / 30, 30); }
+    h.root.updateMatrixWorld(true);
+    const hp = new THREE.Vector3(); h.j.hips.getWorldPosition(hp); const cam = new THREE.PerspectiveCamera(30, 1, .02, 20);
+    const views = [[0, .0, 3.4, 0, .0], [2.4, .1, 2.4, 0, 0], [0, 0, -3.4, 0, 0], [.35, .4, 1.25, 0, .38]];
+    views.forEach((v, i) => { r.setViewport(i * W, 0, W, W * 1.5); r.setScissor(i * W, 0, W, W * 1.5); cam.aspect = 1 / 1.5; cam.updateProjectionMatrix(); cam.position.set(hp.x + v[0], hp.y + v[1], hp.z + v[2]); cam.lookAt(hp.x + v[3], hp.y + v[4], hp.z); r.render(sc, cam); });
+    const url = r.domElement.toDataURL('image/jpeg', .88); disposeTree(h.root); r.dispose(); r.forceContextLoss?.(); return url;
+  },
   soak(frames, level = 'HARD', stage = 0, k1 = 'jensen', k2 = 'elon') {
     const G = game, log = { hits: 0, blocks: 0, rounds: [], errors: [], ults: 0, specials: 0 };
     Intro.leave(); G.mode = 'cpu'; G.level = level; G.spawnFighters(k1, k2); loadStage(stage); Menu.hide(); Menu.cur = 'fight'; G.screen = 'fight';
