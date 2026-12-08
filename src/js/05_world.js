@@ -175,15 +175,18 @@ function drsFrame(ms, now = performance.now()) { // called once per drawn frame 
 // frame is CPU-bound, so resolution can't help), drop the graphics level one step, once per session. The new level's shaders are
 // compiled in the background first (parallel shader compile), so the switch itself doesn't freeze the fight.
 // Judged per second of fight: delivered frame rate under 90% of the target, or more than 10% of frames taking two refreshes.
-const GOV = { done: false, n: 0, hitch: 0, bad: 0, t: 0, test: false, log: [] };
+const GOV = { done: false, n: 0, hitch: 0, bad: 0, t: 0, warm: 0, test: false, log: [] };
 function govFrame(ms, now, G = window.Game) {
   if (GOV.done || GFX.res !== 'auto' || GFX.level === 'low') return;
-  if (!G || G.screen !== 'fight' || G.paused || document.hidden || ms > 250) { GOV.n = GOV.hitch = GOV.bad = 0; GOV.t = now; return; } // menus, pauses, loading hitches don't count
+  if (!G || G.screen !== 'fight' || G.paused || document.hidden || ms > 250) { GOV.n = GOV.hitch = GOV.bad = 0; GOV.t = now; GOV.warm = 0; return; } // menus, pauses, loading hitches don't count
+  if (!GOV.warm) { GOV.warm = now; GOV.t = now; return; }
+  if (now - GOV.warm < 4000) { GOV.n = GOV.hitch = 0; GOV.t = now; return; } // first 4 s of a fight: shader/texture warm-up stutters are not a slow PC
   GOV.n++; const tgt = drsTarget(); if (ms > 1000 / tgt * 1.75) GOV.hitch++;
   const el = now - GOV.t; if (el < 1000) return;
-  const fps = GOV.n * 1000 / el, slow = fps < tgt * .9 || GOV.hitch > GOV.n * .1; GOV.n = GOV.hitch = 0; GOV.t = now;
-  const budget = 1000 / tgt * .78; // resolution can't help any more: already at the floor, or the GPU isn't what's slow (CPU-bound)
-  const stuck = DRS.scale <= DRS_MIN + .01 || !!(DRS.ext && DRS.gpu > 0 && (!DRS.gpuBound || DRS.gpu < budget * .85));
+  const fps = GOV.n * 1000 / el, slow = fps < tgt * .9 || GOV.hitch > GOV.n * .2; GOV.n = GOV.hitch = 0; GOV.t = now;
+  const budget = 1000 / tgt * .78; // resolution can't help any more: already at the floor, or the CPU really is busy submitting draws
+  // (a fast GPU with a small GPU time is NOT evidence of a slow PC: require real CPU render cost before blaming the CPU)
+  const stuck = DRS.scale <= DRS_MIN + .01 || !!(DRS.ext && DRS.gpu > 0 && !DRS.gpuBound && DRS.cpuMs > budget * .6);
   GOV.bad = slow && stuck ? GOV.bad + 1 : 0;
   if (GOV.test) GOV.log.push(Math.round(fps) + (slow ? 's' : '') + (stuck ? 'x' : ''));
   if (GOV.bad >= 3) govStepDown(); // ~3 s of a fight the dynamic resolution couldn't rescue

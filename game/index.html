@@ -2728,7 +2728,7 @@ class Fighter {
       case 'idle': case 'walk': case 'crouch': {
         if (canAct && pad.take('dodge', frame, 5)) {
           if (this.stamina >= STAMINA.dodge) { this.useStamina(STAMINA.dodge); this.dodgeDir = pad.held.down ? 1 : -1; this.setState('sidestep', SIDESTEP.total); this.dodgeHit = false; Audio.whoosh(.8); this.vx *= .3; break; }
-          else g.callout('NO STAMINA', this.idx, '#ff5050', .6);
+          else g.callout('NO STAMINA', this.idx, THEME.accent, .6);
         }
         if (canAct && this.tryAttack(frame)) break;
         if (canAct && pad.held.guard) this.gHold++;
@@ -2859,7 +2859,7 @@ class Fighter {
       if (this.rage && !this.rageUsed && !this.g.cine) { this.g.startUlt(this, true); return true; } // RAGE ART: consumes Rage
     }
     if (p.take('s1', frame)) {
-      if (this.spCd > 0) { if (this.pad.bind) this.g.callout('SPECIAL RECHARGING', this.idx, '#9fb0ff', .5); }
+      if (this.spCd > 0) { if (this.pad.bind) this.g.callout('SPECIAL NOT READY', this.idx, THEME.muted, .5); }
       else if (!this.g.projectiles.some(q => q.owner === this && q.kind !== 'trap')) { this.startMove(c.special1); this.spCd = SPECIAL_CD; return true; }
     }
     if (p.take('s2', frame)) {
@@ -3308,15 +3308,18 @@ function drsFrame(ms, now = performance.now()) { // called once per drawn frame 
 // frame is CPU-bound, so resolution can't help), drop the graphics level one step, once per session. The new level's shaders are
 // compiled in the background first (parallel shader compile), so the switch itself doesn't freeze the fight.
 // Judged per second of fight: delivered frame rate under 90% of the target, or more than 10% of frames taking two refreshes.
-const GOV = { done: false, n: 0, hitch: 0, bad: 0, t: 0, test: false, log: [] };
+const GOV = { done: false, n: 0, hitch: 0, bad: 0, t: 0, warm: 0, test: false, log: [] };
 function govFrame(ms, now, G = window.Game) {
   if (GOV.done || GFX.res !== 'auto' || GFX.level === 'low') return;
-  if (!G || G.screen !== 'fight' || G.paused || document.hidden || ms > 250) { GOV.n = GOV.hitch = GOV.bad = 0; GOV.t = now; return; } // menus, pauses, loading hitches don't count
+  if (!G || G.screen !== 'fight' || G.paused || document.hidden || ms > 250) { GOV.n = GOV.hitch = GOV.bad = 0; GOV.t = now; GOV.warm = 0; return; } // menus, pauses, loading hitches don't count
+  if (!GOV.warm) { GOV.warm = now; GOV.t = now; return; }
+  if (now - GOV.warm < 4000) { GOV.n = GOV.hitch = 0; GOV.t = now; return; } // first 4 s of a fight: shader/texture warm-up stutters are not a slow PC
   GOV.n++; const tgt = drsTarget(); if (ms > 1000 / tgt * 1.75) GOV.hitch++;
   const el = now - GOV.t; if (el < 1000) return;
-  const fps = GOV.n * 1000 / el, slow = fps < tgt * .9 || GOV.hitch > GOV.n * .1; GOV.n = GOV.hitch = 0; GOV.t = now;
-  const budget = 1000 / tgt * .78; // resolution can't help any more: already at the floor, or the GPU isn't what's slow (CPU-bound)
-  const stuck = DRS.scale <= DRS_MIN + .01 || !!(DRS.ext && DRS.gpu > 0 && (!DRS.gpuBound || DRS.gpu < budget * .85));
+  const fps = GOV.n * 1000 / el, slow = fps < tgt * .9 || GOV.hitch > GOV.n * .2; GOV.n = GOV.hitch = 0; GOV.t = now;
+  const budget = 1000 / tgt * .78; // resolution can't help any more: already at the floor, or the CPU really is busy submitting draws
+  // (a fast GPU with a small GPU time is NOT evidence of a slow PC: require real CPU render cost before blaming the CPU)
+  const stuck = DRS.scale <= DRS_MIN + .01 || !!(DRS.ext && DRS.gpu > 0 && !DRS.gpuBound && DRS.cpuMs > budget * .6);
   GOV.bad = slow && stuck ? GOV.bad + 1 : 0;
   if (GOV.test) GOV.log.push(Math.round(fps) + (slow ? 's' : '') + (stuck ? 'x' : ''));
   if (GOV.bad >= 3) govStepDown(); // ~3 s of a fight the dynamic resolution couldn't rescue

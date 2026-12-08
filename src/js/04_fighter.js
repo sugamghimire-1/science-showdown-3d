@@ -114,7 +114,7 @@ class Fighter {
       case 'idle': case 'walk': case 'crouch': {
         if (canAct && pad.take('dodge', frame, 5)) {
           if (this.stamina >= STAMINA.dodge) { this.useStamina(STAMINA.dodge); this.dodgeDir = pad.held.down ? 1 : -1; this.setState('sidestep', SIDESTEP.total); this.dodgeHit = false; Audio.whoosh(.8); this.vx *= .3; break; }
-          else g.callout('NO STAMINA', this.idx, '#ff5050', .6);
+          else g.callout('NO STAMINA', this.idx, THEME.accent, .6);
         }
         if (canAct && this.tryAttack(frame)) break;
         if (canAct && pad.held.guard) this.gHold++;
@@ -245,7 +245,7 @@ class Fighter {
       if (this.rage && !this.rageUsed && !this.g.cine) { this.g.startUlt(this, true); return true; } // RAGE ART: consumes Rage
     }
     if (p.take('s1', frame)) {
-      if (this.spCd > 0) { if (this.pad.bind) this.g.callout('SPECIAL RECHARGING', this.idx, '#9fb0ff', .5); }
+      if (this.spCd > 0) { if (this.pad.bind) this.g.callout('SPECIAL NOT READY', this.idx, THEME.muted, .5); }
       else if (!this.g.projectiles.some(q => q.owner === this && q.kind !== 'trap')) { this.startMove(c.special1); this.spCd = SPECIAL_CD; return true; }
     }
     if (p.take('s2', frame)) {
