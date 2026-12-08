@@ -1,0 +1,150 @@
+// ===== 03b_chars.js =====
+// ---------- roster (22 fighters) ----------
+// Damage scale: health is 1000. Normal moves are scaled up here so the whole game uses one scale.
+const DMG_SCALE = 5.5;
+for (const k in MOVES) for (const h of (MOVES[k].hits || [])) h.dmg = Math.round(h.dmg * DMG_SCALE);
+MOVES.dashStrike = { anim: [[0, 'guard'], [6, 'dash'], [10, 'shoulder'], [22, 'shoulder'], [26, 'elbow', 'snap'], [34, 'elbow'], [50, 'guard']], total: 50, k: 26,
+  lunge: [[6, 22, 7.5], [24, 28, 3]],
+  hits: [H({ f0: 10, f1: 21, limb: 'chest', dmg: 38, lvl: 'm', hs: 26, bs: 14, kb: .4, stop: 6, pow: 1, r: .32 }),
+    H({ f0: 26, f1: 31, limb: 'elR', dmg: 55, lvl: 'm', hs: 26, bs: 16, kb: 4.2, kd: true, stop: 10, pow: 1.6, r: .26 })], whoosh: 1.2 };
+
+// spec shorthand: g gender, sk skin, hr hair, hs hair style, fa facial, fc facial color, gl glasses, tp top, tc top color, in inner, ti tie, pa pants, sh shoe, so sole, sc scale, bu bulk
+const S = o => ({ gender: o.g || 'm', skin: o.sk, hair: o.hr, hairStyle: o.hs, facial: o.fa, facialColor: o.fc, glasses: o.gl, top: o.tp, topColor: o.tc, inner: o.in, tie: o.ti,
+  pants: o.pa, shoe: o.sh, sole: o.so, scale: o.sc || 1, bulk: o.bu || 1, iris: o.ir, brow: o.br });
+const ROSTER = [
+  { key: 'jensen', name: 'JENSEN', full: 'Jensen Huang', tag: 'THE CHIP KING', color: '#6dff4a',
+    spec: S({ sk: 0xe0ac8c, hr: 0x8c8c90, br: 0x26242a, hs: 'swept', tp: 'leather', tc: 0x121214, in: 0x1c1c1f, pa: 0x2a303c, sh: 0x0c0c0e, so: 0x262626, sc: .97 }),
+    sp: { name: 'CEO AGAIN STOCK CRASH', kind: 'drop', prop: 'stock', n: 1, dmg: 87, color: 0xff3030, scale: 1.4 },
+    ult: { name: 'RTX ON — GPU STORM', line: 'R T X on!', rain: { prop: 'gpu', n: 10, dmg: 14, color: 0x6dff4a, scale: 1.6 }, fin: { type: 'slam', prop: 'chip', dmg: 150, color: 0x6dff4a, text: 'RTX ON' } },
+    quotes: ['The more you buy, the more you save!', 'That was rendered in real time.'] },
+  { key: 'tesla', name: 'TESLA', full: 'Nikola Tesla', tag: 'MASTER OF LIGHTNING', color: '#7fc8ff',
+    spec: S({ sk: 0xe2bc9c, hr: 0x16110c, hs: 'side', fa: 'mustache', tp: 'suit', tc: 0x1c1c22, in: 0xf0f0f0, ti: 0x5a1010, pa: 0x1c1c22, sc: 1.05, bu: .9 }),
+    sp: { name: 'THUNDER COIL', kind: 'proj', prop: 'spark', dmg: 75, color: 0x7fc8ff, speed: 8, effect: 'stun' },
+    ult: { name: 'TESLA TOWER BLAST', line: 'Tesla tower blast!', rain: { prop: 'bolt', n: 6, dmg: 25, color: 0x9fd8ff }, fin: { type: 'blast', prop: 'tower', dmg: 150, color: 0x7fc8ff, behind: true } },
+    quotes: ['The present is theirs. The future is mine.', 'Shocking, isn\'t it?'] },
+  { key: 'einstein', name: 'EINSTEIN', full: 'Albert Einstein', tag: 'THE RELATIVE GENIUS', color: '#c08aff',
+    spec: S({ sk: 0xe8c0a0, hr: 0xe8e8e8, hs: 'wild', fa: 'bushy', fc: 0xdedede, tp: 'sweater', tc: 0x8a7a64, in: 0xf0f0f0, pa: 0x5a5048, sc: .96, bu: .95 }),
+    sp: { name: 'RELATIVITY BOLT', kind: 'proj', prop: 'warp', dmg: 75, color: 0xc08aff, speed: 6.5, wobble: true },
+    ult: { name: 'E = mc² EXPLOSION', line: 'E equals m c squared!', rain: null, fin: { type: 'blast', prop: 'text', text: 'E = mc²', dmg: 280, color: 0xfff0a0, scale: 3 } },
+    quotes: ['Time is relative. Your loss is absolute.', 'Imagination beat you.'] },
+  { key: 'newton', name: 'NEWTON', full: 'Isaac Newton', tag: 'LORD OF GRAVITY', color: '#ff5a5a',
+    spec: S({ sk: 0xefcfb4, hr: 0xd8d4cc, hs: 'wig', tp: 'robe', tc: 0x4a1e1a, in: 0xf2f2f2, pa: 0x2a1a14 }),
+    sp: { name: 'APPLE DROP', kind: 'drop', prop: 'apple', n: 3, dmg: 28, color: 0xff3030 },
+    ult: { name: 'GRAVITY SLAM', line: 'Gravity slam!', rain: { prop: 'apple', n: 6, dmg: 20, color: 0xff3030, scale: 1.4 }, fin: { type: 'slam', prop: 'apple', scale: 9, dmg: 170, color: 0xff5050 } },
+    quotes: ['What goes up must come down.', 'Every action has a K.O. reaction.'] },
+  { key: 'turing', name: 'TURING', full: 'Alan Turing', tag: 'THE CODEBREAKER', color: '#38e1ff',
+    spec: S({ sk: 0xeac3a2, hr: 0x2a1c14, hs: 'short', tp: 'suit', tc: 0x6a5a48, in: 0xf0f0f0, ti: 0x3a3050, pa: 0x4a4038 }),
+    sp: { name: 'ENIGMA GLITCH', kind: 'proj', prop: 'glitch', dmg: 72, color: 0x38e1ff, speed: 7, effect: 'stun' },
+    ult: { name: 'MACHINE CODE STORM', line: 'Machine code storm!', rain: { prop: 'code', n: 10, dmg: 16, color: 0x38e1ff }, fin: { type: 'blast', prop: 'code', scale: 4, dmg: 130, color: 0x38e1ff } },
+    quotes: ['Code cracked.', 'Can machines win? Clearly.'] },
+  { key: 'ada', name: 'ADA', full: 'Ada Lovelace', tag: 'THE FIRST PROGRAMMER', color: '#ff7ad9',
+    spec: S({ g: 'f', sk: 0xf0d0b8, hr: 0x2a1810, hs: 'bun', tp: 'dress', tc: 0x4a2a5a, pa: 0x1a1018, so: 0x1a1018 }),
+    sp: { name: 'ALGORITHM RUSH', kind: 'rush', prop: 'code', dmg: 80, color: 0xff7ad9 },
+    ult: { name: 'INFINITE LOOP TRAP', line: 'Infinite loop!', rain: null, fin: { type: 'vortex', prop: 'rings', ticks: 8, tick: 18, dmg: 140, color: 0xff7ad9 } },
+    quotes: ['Your logic had a bug.', 'Executed perfectly.'] },
+  { key: 'curie', name: 'CURIE', full: 'Marie Curie', tag: 'THE RADIANT ONE', color: '#7dff7a',
+    spec: S({ g: 'f', sk: 0xefd2bc, hr: 0x6a5a48, hs: 'bun', tp: 'dress', tc: 0x18181c, pa: 0x101014 }),
+    sp: { name: 'RADIOACTIVE BLAST', kind: 'proj', prop: 'orb', dmg: 80, color: 0x7dff4a, speed: 7 },
+    ult: { name: 'RADIUM WAVE', line: 'Radium wave!', rain: null, fin: { type: 'blast', prop: 'wave', dmg: 280, color: 0x7dff4a } },
+    quotes: ['Nothing in life is to be feared.', 'Glowing victory.'] },
+  { key: 'hawking', name: 'HAWKING', full: 'Stephen Hawking', tag: 'MASTER OF THE COSMOS', color: '#ffb347',
+    spec: S({ sk: 0xeac6aa, hr: 0x6a5040, hs: 'side', gl: 'rect', tp: 'suit', tc: 0x2a2e3a, in: 0xa8c8e8, ti: 0x2a2e3a, pa: 0x2a2e3a, bu: .85 }),
+    sp: { name: 'BLACK HOLE PULL', kind: 'pull', prop: 'blackhole', dmg: 78, color: 0xffa040 },
+    ult: { name: 'SINGULARITY', line: 'Singularity!', rain: null, fin: { type: 'vortex', prop: 'blackhole', scale: 3, ticks: 8, tick: 15, dmg: 170, color: 0xffa040 } },
+    quotes: ['Look up at the stars, not down at your feet.', 'You crossed the event horizon.'] },
+  { key: 'elon', name: 'ELON', full: 'Elon Musk', tag: 'THE ROCKET MAN', color: '#ff6a3a',
+    spec: S({ sk: 0xe6b494, hr: 0x3b2a20, hs: 'quiff', fa: 'stubble', tp: 'tee', tc: 0x16171a, pa: 0x232a3b, sh: 0x1a1a1c, so: 0xa8a8a8, sc: 1.03, bu: 1.1, ir: 0x3a5a6a }),
+    sp: { name: 'ROCKET RAIN', kind: 'drop', prop: 'rocket', n: 5, dmg: 20, color: 0xff8a30, scale: 1.6 },
+    ult: { name: 'MARS LANDING', line: 'Mars landing!', rain: { prop: 'rocket', n: 5, dmg: 20, color: 0xff8a30, scale: 2.4, from: 'side' }, fin: { type: 'slam', prop: 'starship', dmg: 200, color: 0xff7a20 } },
+    quotes: ['Rapid unscheduled disassembly.', 'Next stop: Mars.'] },
+  { key: 'davinci', name: 'DA VINCI', full: 'Leonardo da Vinci', tag: 'THE RENAISSANCE MAN', color: '#e8c070',
+    spec: S({ sk: 0xd8b090, hr: 0x9a9088, hs: 'long', fa: 'fullbeard', tp: 'robe', tc: 0x7a2a20, in: 0xd8c8a8, pa: 0x3a2a20 }),
+    sp: { name: 'FLYING MACHINE DIVE', kind: 'dive', prop: 'wings', dmg: 82, color: 0xe8c070 },
+    ult: { name: 'MASTERPIECE STRIKE', line: 'Masterpiece!', rain: { prop: 'paint', n: 6, dmg: 20, color: 0xffd060 }, fin: { type: 'slam', prop: 'frame', dmg: 170, color: 0xffc040 } },
+    quotes: ['Simplicity is the ultimate sophistication.', 'A true masterpiece.'] },
+  { key: 'babbage', name: 'BABBAGE', full: 'Charles Babbage', tag: 'THE ENGINE MAKER', color: '#c8a070',
+    spec: S({ sk: 0xefcdb4, hr: 0xc8c0b8, hs: 'balding', fa: 'sideburns', tp: 'suit', tc: 0x1a1a1a, in: 0xf0f0f0, ti: 0x1a1a1a, pa: 0x3a3a3a, bu: 1.05 }),
+    sp: { name: 'ANALYTICAL PUNCH', kind: 'rush', prop: 'gear', dmg: 80, color: 0xc8a070, heavy: true },
+    ult: { name: 'DIFFERENCE ENGINE CRASH', line: 'Difference engine!', rain: { prop: 'gear', n: 6, dmg: 22, color: 0xffc040 }, fin: { type: 'slam', prop: 'engine', dmg: 160, color: 0xffc040 } },
+    quotes: ['Calculated.', 'The numbers never lie.'] },
+  { key: 'hopper', name: 'HOPPER', full: 'Grace Hopper', tag: 'THE ADMIRAL OF CODE', color: '#7ab0ff',
+    spec: S({ g: 'f', sk: 0xefd0bc, hr: 0xc8c8c8, hs: 'curly', gl: 'round', tp: 'uniform', tc: 0x1a2440, in: 0xf0f0f0, pa: 0x1a2440 }),
+    sp: { name: 'COMPILER BLAST', kind: 'proj', prop: 'code', dmg: 76, color: 0x7ab0ff, speed: 7.5 },
+    ult: { name: 'BUG SWARM', line: 'Bug swarm!', rain: { prop: 'bug', n: 12, dmg: 12, color: 0x9aff60 }, fin: { type: 'blast', prop: 'bug', scale: 5, dmg: 140, color: 0x9aff60 } },
+    quotes: ['It\'s easier to ask forgiveness than permission.', 'Bug removed.'] },
+  { key: 'jobs', name: 'JOBS', full: 'Steve Jobs', tag: 'THE VISIONARY', color: '#e0e0e0',
+    spec: S({ sk: 0xe0b896, hr: 0x3a3028, hs: 'short', fa: 'stubble', gl: 'round', tp: 'turtleneck', tc: 0x111111, pa: 0x3a4a6a, sh: 0x9a9aa0, so: 0xe0e0e0 }),
+    sp: { name: 'iPHONE THROW', kind: 'proj', prop: 'phone', dmg: 74, color: 0xffffff, speed: 8.5 },
+    ult: { name: 'REALITY DISTORTION FIELD', line: 'Reality distortion field!', rain: null, fin: { type: 'vortex', prop: 'warp', scale: 3, ticks: 7, tick: 18, dmg: 160, color: 0xd0b0ff } },
+    quotes: ['Stay hungry. Stay foolish.', 'One more thing… you lost.'] },
+  { key: 'gates', name: 'GATES', full: 'Bill Gates', tag: 'THE BILLIONAIRE CODER', color: '#3a8aff',
+    spec: S({ sk: 0xefcdb0, hr: 0x8a7058, hs: 'side', gl: 'rect', tp: 'sweater', tc: 0x3a4a6a, in: 0xf0f0f0, pa: 0x4a4a50 }),
+    sp: { name: 'BLUE SCREEN FREEZE', kind: 'proj', prop: 'bluescreen', dmg: 70, color: 0x2a6aff, speed: 6.5, effect: 'freeze' },
+    ult: { name: 'MONEY RAIN', line: 'Money rain!', rain: { prop: 'money', n: 14, dmg: 12, color: 0x60ff80 }, fin: { type: 'slam', prop: 'moneystack', dmg: 130, color: 0x60ff80 } },
+    quotes: ['Your fighting style needs an update.', 'Success is a lousy teacher.'] },
+  { key: 'torvalds', name: 'TORVALDS', full: 'Linus Torvalds', tag: 'THE KERNEL HACKER', color: '#ffd23f',
+    spec: S({ sk: 0xefd0b8, hr: 0xc8b090, hs: 'short', gl: 'rect', tp: 'tee', tc: 0x2a3a5a, pa: 0x3a3a40, bu: 1.05 }),
+    sp: { name: 'PENGUIN KICK', kind: 'rush', prop: 'penguin', dmg: 80, color: 0xffd23f, kick: true },
+    ult: { name: 'OPEN SOURCE ARMY', line: 'Open source army!', rain: { prop: 'penguin', n: 10, dmg: 16, color: 0xffd23f, from: 'side', scale: 1.4 }, fin: { type: 'slam', prop: 'penguin', scale: 7, dmg: 130, color: 0xffd23f } },
+    quotes: ['Talk is cheap. Show me the code.', 'Merged.'] },
+  { key: 'bernerslee', name: 'BERNERS-LEE', full: 'Tim Berners-Lee', tag: 'WEAVER OF THE WEB', color: '#5ad0ff',
+    spec: S({ sk: 0xefd0b8, hr: 0xd8d0c0, hs: 'balding', tp: 'suit', tc: 0x3a3a40, in: 0x8ab0d8, ti: null, pa: 0x3a3a40 }),
+    sp: { name: 'WEB TRAP', kind: 'proj', prop: 'web', dmg: 65, color: 0x5ad0ff, speed: 6, effect: 'root' },
+    ult: { name: 'WWW BLAST', line: 'World wide web blast!', rain: null, fin: { type: 'blast', prop: 'globe', scale: 3, dmg: 280, color: 0x5ad0ff, text: 'WWW' } },
+    quotes: ['This is for everyone.', 'Linked and loaded.'] },
+  { key: 'kjohnson', name: 'K. JOHNSON', full: 'Katherine Johnson', tag: 'THE HUMAN COMPUTER', color: '#ffe08a',
+    spec: S({ g: 'f', sk: 0x7a4a30, hr: 0x1a1410, hs: 'curly', gl: 'rect', tp: 'dress', tc: 0x3a5a8a, pa: 0x2a1a14, ir: 0x1a0e08 }),
+    sp: { name: 'TRAJECTORY STRIKE', kind: 'arc', prop: 'orb', dmg: 80, color: 0xffe08a },
+    ult: { name: 'ORBITAL DROP', line: 'Orbital drop!', rain: { prop: 'orb', n: 6, dmg: 22, color: 0xffe08a }, fin: { type: 'slam', prop: 'satellite', dmg: 170, color: 0xffe08a } },
+    quotes: ['Math checks out.', 'Trajectory confirmed.'] },
+  { key: 'edison', name: 'EDISON', full: 'Thomas Edison', tag: 'THE WIZARD OF MENLO PARK', color: '#ffe85a',
+    spec: S({ sk: 0xefcdb4, hr: 0xd8d8d8, hs: 'side', tp: 'suit', tc: 0x2a2a2a, in: 0xf0f0f0, ti: 0x1a1a1a, pa: 0x2a2a2a, bu: 1.05 }),
+    sp: { name: 'LIGHT BULB BLAST', kind: 'proj', prop: 'bulb', dmg: 75, color: 0xffe85a, speed: 7 },
+    ult: { name: '1000 WAYS TO WIN', line: 'A thousand ways to win!', rain: { prop: 'bulb', n: 14, dmg: 13, color: 0xffe85a }, fin: { type: 'blast', prop: 'bulb', scale: 6, dmg: 120, color: 0xffe85a } },
+    quotes: ['Genius is one percent inspiration.', 'I found a way that works.'] },
+  { key: 'bell', name: 'BELL', full: 'Alexander Graham Bell', tag: 'THE GREAT CONNECTOR', color: '#d8a0ff',
+    spec: S({ sk: 0xefcdb4, hr: 0xe0e0e0, hs: 'curly', fa: 'fullbeard', fc: 0xe8e8e8, tp: 'suit', tc: 0x1e1e24, in: 0xf0f0f0, ti: 0x1e1e24, pa: 0x1e1e24, bu: 1.08 }),
+    sp: { name: 'TELEPHONE RING STUN', kind: 'proj', prop: 'ring', dmg: 70, color: 0xd8a0ff, speed: 6.5, effect: 'stun' },
+    ult: { name: 'CALL DROP SLAM', line: 'Call dropped!', rain: { prop: 'ring', n: 4, dmg: 20, color: 0xd8a0ff }, fin: { type: 'slam', prop: 'oldphone', dmg: 200, color: 0xd8a0ff } },
+    quotes: ['Mr. Watson, come here.', 'Your call has been dropped.'] },
+  { key: 'altman', name: 'ALTMAN', full: 'Sam Altman', tag: 'THE AI ARCHITECT', color: '#10e0a0',
+    spec: S({ sk: 0xefcdb4, hr: 0x6a5040, hs: 'short', tp: 'sweater', tc: 0x5a5a5e, in: 0x3a3a3e, pa: 0x2a3a5a, sh: 0xd8d8d8, so: 0xf0f0f0, sc: .95 }),
+    sp: { name: 'PROMPT ATTACK', kind: 'proj', prop: 'bubble', dmg: 74, color: 0x10e0a0, speed: 7 },
+    ult: { name: 'AI HALLUCINATION CLONE', line: 'Hallucination clones!', rain: null, fin: { type: 'clones', n: 4, tick: 50, dmg: 90, color: 0x10e0a0 } },
+    quotes: ['That outcome was well within the distribution.', 'Scaling up.'] },
+  { key: 'pichai', name: 'PICHAI', full: 'Sundar Pichai', tag: 'THE SEARCH MASTER', color: '#ffcc33',
+    spec: S({ sk: 0xa87050, hr: 0x2a2420, hs: 'short', tp: 'sweater', tc: 0x2a3a4a, in: 0xd8e0f0, pa: 0x3a3a40, ir: 0x1a0e08 }),
+    sp: { name: 'SEARCH STRIKE', kind: 'proj', prop: 'magnifier', dmg: 76, color: 0xffcc33, speed: 7.5 },
+    ult: { name: 'CHROME THROW', line: 'Chrome throw!', rain: null, fin: { type: 'throw', prop: 'ball', dmg: 270, color: 0xffcc33 } },
+    quotes: ['Found you.', 'Top result: me.'] },
+  { key: 'zuck', name: 'ZUCKERBERG', full: 'Mark Zuckerberg', tag: 'THE SOCIAL FIGHTER', color: '#4a8cff',
+    spec: S({ sk: 0xf0d0b8, hr: 0x4a3428, hs: 'curly', tp: 'hoodie', tc: 0x6a6a70, in: 0x2a2a2e, pa: 0x2a3a5a, sh: 0xd8d8d8, so: 0xf0f0f0 }),
+    sp: { name: 'LIKE SLAP', kind: 'rush', prop: 'like', dmg: 72, color: 0x4a8cff, slap: true },
+    ult: { name: 'METAVERSE TRAP', line: 'Welcome to the metaverse!', rain: null, fin: { type: 'vortex', prop: 'cage', ticks: 6, tick: 20, dmg: 150, color: 0x4a8cff } },
+    quotes: ['Move fast and break things.', 'Liked and subscribed.'] },
+];
+
+// build CHARS + one special move per character
+const CHARS = {};
+for (const r of ROSTER) {
+  const sp = r.sp, mk = 'sp_' + r.key;
+  if (sp.kind === 'proj' || sp.kind === 'arc') MOVES[mk] = { anim: [[0, 'guard'], [8, 'throwWind'], [14, 'throw', 'snap'], [24, 'throw'], [36, 'guard']], total: 36, k: 26, special: sp, specialAt: 14, whoosh: 1 };
+  else if (sp.kind === 'drop' || sp.kind === 'pull') MOVES[mk] = { anim: [[0, 'guard'], [10, 'point', 'out'], [30, 'point'], [42, 'guard']], total: 42, k: 22, special: sp, specialAt: 14 };
+  else if (sp.kind === 'rush') {
+    const strike = sp.kick ? 'kick' : sp.slap ? 'hook' : sp.heavy ? 'cross' : 'elbow';
+    const limb = sp.kick ? 'ftR' : sp.slap ? 'haL' : 'haR';
+    MOVES[mk] = { anim: [[0, 'guard'], [6, 'dash'], [12, 'jab'], [16, 'cross'], [20, 'jab'], [26, sp.kick ? 'kickWind' : 'crossWind'], [32, strike, 'snap'], [40, strike], [54, 'guard']], total: 54, k: 30,
+      lunge: [[4, 14, 6.5], [26, 32, 3]], special: sp, rushFx: true,
+      hits: [H({ f0: 12, f1: 15, limb: 'haL', dmg: Math.round(sp.dmg * .2), lvl: 'm', hs: 22, bs: 10, kb: .3, stop: 4, pow: .7, r: .22 }),
+        H({ f0: 16, f1: 19, limb: 'haR', dmg: Math.round(sp.dmg * .2), lvl: 'm', hs: 22, bs: 10, kb: .3, stop: 4, pow: .7, r: .22 }),
+        H({ f0: 20, f1: 23, limb: 'haL', dmg: Math.round(sp.dmg * .2), lvl: 'm', hs: 24, bs: 10, kb: .3, stop: 4, pow: .7, r: .22 }),
+        H({ f0: 32, f1: 37, limb, dmg: Math.round(sp.dmg * .4), lvl: 'm', hs: 26, bs: 16, kb: 4, kd: true, stop: 10, pow: 1.6, r: .26 })], whoosh: 1.2 };
+  } else if (sp.kind === 'dive') {
+    MOVES[mk] = { anim: [[0, 'guard'], [6, 'jump'], [20, 'airKick', 'snap'], [70, 'airKick']], total: 70, k: 24, air: true, leap: { f: 4, vy: 8.5, vx: 2 }, dive: { f: 24, vy: -7, vx: 7 }, special: sp, wings: true,
+      hits: [H({ f0: 22, f1: 68, limb: 'ftL', dmg: sp.dmg, lvl: 'h', hs: 24, bs: 14, kb: 3.5, kd: true, stop: 10, pow: 1.5, r: .32 })], whoosh: 1.2 };
+  }
+  CHARS[r.key] = Object.assign({ hp: 250, dmg: 1, walk: 2.35 - ((r.spec.bulk || 1) - 1) * 2, back: 1.85, special1: mk, special2: 'dashStrike',
+    accent: new THREE.Color(r.color).getHex(), intro: r.key === 'jensen' ? 'wave' : pick(['armsCross', 'taunt', 'point', 'wave']), wins: ['win1', 'win2'], s1Name: sp.name, ultName: r.ult.name }, r);
+}
+const CHAR_KEYS = ROSTER.map(r => r.key);
+
