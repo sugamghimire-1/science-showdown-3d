@@ -63,3 +63,5 @@ Notes from the latest optimisation and theme pass are in `docs/dev-notes/`.
 - [three.js](https://threejs.org) r160 (MIT), bundled in `game/three/`
 - Electron
 - Everything else: UARC robotics club
+
+Special thanks to @a_bn56 and @sugg.aam

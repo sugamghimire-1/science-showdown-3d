@@ -26,7 +26,7 @@ const Menu = {
     const G = game;
     while (keyHits.length) {
       const k = keyHits.shift();
-      if (Intro.on && (Intro.cinematic || Intro.waiting)) { Intro.anyKey(); continue; }
+      if (Intro.on && (Intro.cinematic || Intro.waiting)) { if (!/^(Alt|Control|Shift|Meta|OS)/.test(k)) Intro.anyKey(); continue; } // a bare modifier (Alt+Tab) doesn't skip the opening
       if (Replay.on) { Replay.skip(); continue; }
       if (this.capture) { this.capture(k); continue; } // remap screen is waiting for a key
       if (k === 'KeyM') { const m = Audio.toggleMute(); if (G.screen === 'fight') G.announce(m ? 'MUTED' : 'SOUND ON', .6); continue; }
@@ -121,7 +121,7 @@ const Menu = {
         <div class="cr"><b>GAME DESIGN &amp; DIRECTION</b><span>The Science Showdown team</span></div>
         <div class="cr"><b>CODE, 3D MODELS, ANIMATION, MUSIC &amp; SOUND</b><span>Built with Claude (Anthropic). Everything is made in code, no outside assets</span></div>
         <div class="cr"><b>3D ENGINE</b><span>three.js (MIT licence)</span></div>
-        <div class="cr thanks"><b>SPECIAL THANKS</b><span>@a_bn56</span><span>@sugg.aam</span></div>
+        <div class="cr thanks"><b>SPECIAL THANKS</b><span>Special thanks to @a_bn56 and @sugg.aam</span></div>
         <div class="cr small">The fighters are friendly parodies of real scientists and tech people. We're not connected to, or endorsed by, any of them or their companies.</div></div>
         <div class="opts" style="margin-top:18px;min-width:240px"><div class="opt">BACK</div></div>`, ['back'], () => this.show('title'), () => this.show('title'));
     } else if (name === 'controlsInfo') {

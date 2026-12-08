@@ -67,7 +67,7 @@ const Intro = {
     const sheen = new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.MeshStandardMaterial({ color: 0x05060a, roughness: .18, metalness: .9, envMapIntensity: .25 }));
     sheen.rotation.x = -Math.PI / 2; sheen.position.y = .002; this.sil.add(sheen);
     // anamorphic flare for the logo slam
-    this.flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(256, 32, (x) => { x.clearRect(0, 0, 256, 32); x.save(); x.scale(1, 32 / 256); const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.12, 'rgba(255,226,214,.55)'); gr.addColorStop(.45, 'rgba(230,110,120,.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 256, 256); x.restore(); }),
+    this.flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(256, 32, (x) => { x.clearRect(0, 0, 256, 32); x.save(); x.scale(1, 32 / 256); const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.12, 'rgba(255,226,214,.55)'); gr.addColorStop(.45, 'rgba(240,150,90,.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 256, 256); x.restore(); }),
       color: 0xf6e8de, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false, opacity: 0 }));
     this.flare.scale.set(30, 1.2, 1); this.flare.position.set(0, 2.9, -7.6); this.flare.renderOrder = 12; g.add(this.flare); this.flareT = 0;
     this.rimL = new THREE.PointLight(themeHex('accent'), 0, 30, 1.5); this.rimL.position.set(-3, 4, -180); g.add(this.rimL);
@@ -75,13 +75,13 @@ const Intro = {
     this.bolts = [];
     // black hole
     this.bh = makeProp('blackhole', 1, 0xffa040); this.bh.position.set(0, 4, -40); this.bh.scale.setScalar(.01); g.add(this.bh);
-    this.bhGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, (x) => { const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,190,180,.7)'); gr.addColorStop(.4, 'rgba(215,38,61,.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); }),
+    this.bhGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, (x) => { const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,190,180,.7)'); gr.addColorStop(.4, 'rgba(242,140,40,.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); }),
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); this.bhGlow.scale.setScalar(.01); this.bhGlow.position.copy(this.bh.position); g.add(this.bhGlow);
     this.rings = [];
     // logo (3D text if the font loads, otherwise a glowing sprite)
     this.logo = new THREE.Group(); this.logo.position.set(0, 2.9, -8); this.logo.visible = false; g.add(this.logo);
-    const gold = new THREE.MeshStandardMaterial({ color: themeHex('accent'), metalness: .75, roughness: .28, emissive: 0x3a0610, emissiveIntensity: .7 }); // "SHOWDOWN": crimson
-    const steel = new THREE.MeshStandardMaterial({ color: themeHex('silver'), metalness: 1, roughness: .2, emissive: 0x1a1418, emissiveIntensity: .6 }); // "SCIENCE": warm steel
+    const gold = new THREE.MeshStandardMaterial({ color: themeHex('accent'), metalness: .75, roughness: .28, emissive: 0x3a1c06, emissiveIntensity: .7 }); // "SHOWDOWN": tangerine
+    const steel = new THREE.MeshStandardMaterial({ color: themeHex('silver'), metalness: 1, roughness: .2, emissive: 0x1a1418, emissiveIntensity: .6 }); // "SCIENCE": cream steel
     const edge = glowMat(themeHex('silver'));
     loadFont(FONT_URL, (font) => {
       const mk = (txt, size, mat, y) => {
@@ -97,7 +97,7 @@ const Intro = {
     this.logoLight = new THREE.PointLight(0xffd6c8, 0, 20, 1.5); this.logoLight.position.set(0, 3, -4); g.add(this.logoLight);
   },
   start() {
-    this.build(); this.on = true; this.cinematic = true; this.waiting = false; this.t = 0; this.events = new Set(); Audio.unlock();
+    this.build(); this.on = true; this.cinematic = true; this.waiting = false; this.skipped = false; this.t = 0; this.events = new Set(); Audio.unlock();
     this.show(true); $('introUI').classList.add('on'); $('pressKey').classList.remove('on'); $('skipHint').style.display = '';
     MENU.classList.add('hide'); Audio.stopSong();
   },
@@ -115,9 +115,9 @@ const Intro = {
     this.logo.visible = true; this.logo.position.z = -8; this.logo.scale.setScalar(1); this.bh.scale.setScalar(5); this.bhGlow.scale.setScalar(34);
     this.tunnel.visible = false; this.sil.visible = false; $('introUI').classList.remove('on');
   },
-  leave() { $brand(false); $ifade(false); if (!this.on) return; this.on = false; this.cinematic = false; this.waiting = false; this.show(false); $('introUI').classList.remove('on'); },
+  leave() { $brand(false); $ifade(false); CoverStage.exit(); if (!this.on) return; this.on = false; this.cinematic = false; this.waiting = false; this.show(false); $('introUI').classList.remove('on'); },
   anyKey() {
-    if (this.cinematic && this.t < this.logoT) { this.t = this.logoT - .05; this.events = new Set(['a', 'b', 'c', 'd', 'e']); this.tunnel.visible = false; this.sil.visible = false; $ifade(false); return; } // skip to the logo slam (the skipped beats would have hidden these)
+    if (this.cinematic && this.t < this.logoT) { this.t = this.logoT - .05; this.events = new Set(['a', 'b', 'c', 'd', 'e']); this.skipped = true; CoverStage.exit(); this.bh.scale.setScalar(5); this.bhGlow.scale.setScalar(34); this.tunnel.visible = false; this.sil.visible = false; $ifade(false); return; } // skip to the logo slam (the skipped beats would have hidden these)
     if (this.waiting) { this.waiting = false; Audio.ok(); Menu.show('title'); }
   },
   once(id, at) { if (this.t >= at && !this.events.has(id)) { this.events.add(id); return true; } return false; },
@@ -128,38 +128,11 @@ const Intro = {
     // ---- cinematic beats ----
     if (this.cinematic) {
       if (this.once('a', .05)) { Audio.rumble(2.5); Audio.crackle(); }
-      if (t < 1) { // sparks in the dark
-        this.tunnel.visible = false; this.sil.visible = false;
-        if (Math.random() < .5) fx.sparks(_iv.set(rand(-2, 2), rand(0, 3), -6), pick(_icols), 10, 3, .05);
-        cam.position.set(0, 1.5, 0); cam.lookAt(0, 1.5, -10); this.radial = 0;
-      } else if (t < 3.5) { // warp tunnel
-        if (this.once('b', 1)) { Audio.riser(2.5); this.tunnel.visible = true; }
-        const u = (t - 1) / 2.5, z = -ease.in(u) * 150;
-        this.eqMat.uniforms.op.value = .9 * clamp((t - 1) / .35, 0, 1); // fade the tunnel in instead of popping
-        cam.position.set(Math.sin(t * 3) * .15, 1.5 + Math.cos(t * 2.3) * .15, z); cam.rotation.set(0, 0, t * .4); cam.lookAt(0, 1.5, z - 10);
-        this.radial = .4 + u * .9;
-        this.setStretch(1 + u * 6);
-      } else if (t < 5.5) { // lightning silhouettes
-        if (this.once('c', 3.5)) { this.tunnel.visible = false; this.sil.visible = true; Audio.boom(1.4); game.flash(.9); }
-        const u = (t - 3.5) / 2, s = u * u * (3 - 2 * u); // smoothstep dolly
-        cam.position.set(Math.sin(s * 1.2) * 1.2, 1.3 + s * .3, -168 - s * 2); cam.lookAt(0, 1.2, -176);
-        $ifade(t > 5.3); // dip to black before the cut to the black hole
-        this.radial = lerp(this.radial, 0, .1);
-        if (Math.random() < .07) this.strike();
-        this.rimL.intensity *= .9; this.rimR.intensity *= .9;
-        const glow = clamp((this.rimL.intensity + this.rimR.intensity) / 80, 0, 1);
-        for (let i = 0; i < this.shafts.length; i++) this.shafts[i].material.opacity = .16 + glow * .5 + Math.sin(t * 3 + i) * .04;
-      } else if (t < this.logoT) { // black hole erupts
-        if (this.once('d', 5.5)) { this.sil.visible = false; Audio.rumble(1.6); }
-        const u = (t - 5.5) / (this.logoT - 5.5), s = ease.out(u);
-        $ifade(false);
-        // ease into exactly the logo shot, so the slam has no camera jump
-        cam.position.set(Math.sin(t) * .4 * (1 - s), 2.2, lerp(6, 4.5, s)); cam.lookAt(0, lerp(3.5, 2.3, s), lerp(-40, -12, s));
-        this.bh.scale.setScalar(ease.out(u) * 5); this.bhGlow.scale.setScalar(ease.out(u) * 38);
-        this.radial = u * .8;
-        for (let i = 0; i < 6; i++) { const a = rand(6.28), r = rand(8, 20); fx.p.emit(Math.cos(a) * r, 4 + Math.sin(a) * r * .4, -40 + rand(-2, 2), -Math.cos(a) * r * 1.5, -Math.sin(a) * r * .6, 0, .5, .12, 0, 1, .6, .25); }
+      // our sports-broadcast opening (08c_cover.js): lights slam on, three close-ups with name cards, the line-up
+      if (t < this.logoT && !this.skipped) {
+        CoverStage.cine(t, dt); this.radial = lerp(this.radial, 0, .1); $ifade(false);
         if (this.once('e', this.logoT - .35)) { this.shock(); game.flash(1); }
-      }
+      } else CoverStage.exit();
       if (this.once('f', this.logoT)) this.slam();
       if (t > this.logoT + .9 && !this.waiting) { this.waiting = true; $('pressKey').classList.add('on'); $('skipHint').style.display = 'none'; Audio.playSong(SONGS[4]); }
     }
@@ -185,7 +158,7 @@ const Intro = {
     for (let i = this.bolts.length - 1; i >= 0; i--) { const b = this.bolts[i]; b.life -= dt; if (b.life <= 0) { this.group.remove(b.m); b.m.geometry?.dispose(); this.bolts.splice(i, 1); } }
     if (this.flareT > 0) { this.flareT = Math.max(0, this.flareT - dt); const u = this.flareT / .9; this.flare.material.opacity = .85 * u * u; this.flare.scale.set(26 + (1 - u) * 16, .9 * u + .15, 1); }
     $brand(this.on && !this.cinematic || this.waiting);
-    this.logoLight.intensity *= this.logo.visible ? 1 : .9;
+    if (!CoverStage.on) this.logoLight.intensity *= this.logo.visible ? 1 : .9; // (the broadcast stage drives it itself)
   },
   strike(soft) {
     const x = rand(-5, 5), base = soft ? -14 : -178;
@@ -225,7 +198,7 @@ const Intro = {
 // ---------- boot ----------
 const game = new GameCore();
 window.Game = game;
-window.__dbg = { THREE, Models, makeHuman, JN, camera, scene, POSES, MOVES, Menu, loadStage, renderer, Pad, CPU, CHARS, ROSTER, GFX, applyGfx, Intro, STAGES, Replay, Arcade, makeBoss, Training, BINDS, REAL_CACHE, renderFrame, composer, bloom, makeProp, makeBlackHole, DRS, applyResolution, get stageGroup() { return stageGroup; }, PostFX, keyLight: key, ARENA, arenaHype, H, HP_SCALE,
+window.__dbg = { THREE, Models, makeHuman, JN, camera, scene, POSES, MOVES, Menu, loadStage, renderer, Pad, CPU, CHARS, ROSTER, GFX, applyGfx, Intro, STAGES, Replay, Arcade, makeBoss, Training, BINDS, REAL_CACHE, renderFrame, composer, bloom, makeProp, makeBlackHole, DRS, applyResolution, get stageGroup() { return stageGroup; }, PostFX, CoverStage, Wipe, keyLight: key, ARENA, arenaHype, H, HP_SCALE,
   // test helper: grid of face portraits
   faces(keys, W = 300) {
     const C = 6, R = Math.ceil(keys.length / C), r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W * C, W * 1.2 * R, false); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.setScissorTest(true);
@@ -446,9 +419,10 @@ async function preloadAll() {
   base = .93;
   // 6. the opening cinematic (7%)
   step(.07, 0, 'PREPARING THE OPENING', '');
-  Intro.build(); Intro.show(true); for (const q of game.f) q.h.root.visible = false;
-  try { camera.position.set(0, 1.5, 0); camera.lookAt(0, 1.5, -10); await warmCompile(); await warmTextures3D(); await sleep(18); renderFrame(); } catch (e) { } // one full frame: composer / post passes
-  Intro.show(false); await yieldNow();
+  try { await Models.prepare(COVER_HEROES.map(h => h[0])); } catch (e) { console.warn('intro models', e); } // realistic models for the broadcast opening
+  Intro.build(); try { CoverStage.warm(true); } catch (e) { console.warn('intro stage', e); } Intro.show(true); for (const q of game.f) q.h.root.visible = false;
+  try { camera.position.set(0, 1.5, 0); camera.lookAt(0, 1.5, -10); await warmCompile(); await warmTextures3D(); await sleep(18); renderFrame(); } catch (e) { } // one full frame: composer / post passes (opening fighters and spotlights included)
+  try { CoverStage.warm(false); } catch (e) { } Intro.show(false); await yieldNow();
   step(.07, 1, 'PREPARING THE OPENING', '');
 }
 preloadAll().catch(e => console.error('preload', e)).then(async () => {
