@@ -290,10 +290,17 @@ loadStage(0);
 RealGen.start();
 function spawnTitleFighters() { game.spawnFighters('jensen', 'elon'); game.f[0].reset(-1.2, 1); game.f[1].reset(1.2, -1); for (const f of game.f) { f.setState('intro'); f.introPose = f.c.intro; } }
 addEventListener('pointerdown', () => { if (Intro.on && (Intro.cinematic || Intro.waiting)) Intro.anyKey(); });
-let last = performance.now(), capNext = 0;
+let last = performance.now(), capNext = 0, rafPrev = 0;
+const PACE = { iv: 1000 / 60, draws: 0, skips: 0 }; // measured display refresh interval (median-ish running estimate)
+window.__pace = PACE; // perf tests: drawn frames vs. frames held back by the FPS cap
 function loop(now) {
   requestAnimationFrame(loop);
-  if (GFX.fpsCap) { const iv = 1000 / GFX.fpsCap; if (now + 1.5 < capNext) return; capNext = now - capNext > iv ? now + iv : capNext + iv; } // FPS limit (game logic runs on a fixed 60 Hz step, so it plays the same at any frame rate)
+  { const d = now - rafPrev; rafPrev = now; if (d > 4 && d < 50) PACE.iv += clamp(d - PACE.iv, -.25, .25) * .05; } // slow, outlier-proof tracking of the vsync interval
+  // FPS limit (game logic runs on a fixed 60 Hz step, so it plays the same at any frame rate). A cap at or above the screen's own
+  // refresh rate is left to v-sync: the cap's exact 16.667 ms schedule drifts against a 60.0x Hz panel and used to skip a frame
+  // every second or two (a visible micro-stutter).
+  if (GFX.fpsCap && 1000 / GFX.fpsCap > PACE.iv * 1.04) { const iv = 1000 / GFX.fpsCap; if (now + 1.5 < capNext) { PACE.skips++; return; } capNext = now - capNext > iv ? now + iv : capNext + iv; }
+  PACE.draws++;
   const ms = now - last; drsFrame(ms);
   const dt = clamp(ms / 1000, 0, .05); last = now;
   try { game.frame(dt); } catch (e) { console.error(e); }

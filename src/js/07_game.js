@@ -25,6 +25,8 @@ class GameCore {
     this.f[0].pad = this.pads[0];
     if (this.mode === '2p') { this.f[1].pad = this.pads[1]; this.cpu = null; }
     else { this.f[1].pad = new Pad(null); this.cpu = new CPU(this.f[1], this.level, this.mode === 'training'); }
+    { const an = gfxAniso(); for (const f of this.f) f.h.root.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; // fighter + imported model textures: sharp at an angle too
+      for (const m of ms) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t && t.isTexture && t.anisotropy < an) { t.anisotropy = an; t.needsUpdate = true; } }); }
     this.warmGhosts(); this.prewarmHUD();
   }
   // the HUD's first paint (layers, gradients, glyphs, portraits) costs ~200 ms of GPU raster on integrated graphics, and a
@@ -360,11 +362,11 @@ class GameCore {
         if (p.sp.prop === 'rocket') p.vx = clamp(p.vx + p.owner.face * .3, -11, 11);
       } else if (p.kind === 'quake') {
         p.x += p.vx * DT; if (Math.random() < .8) this.fx.dust(p.x, .35);
-        if (Math.random() < .5) this.fx.p.emit(p.x, .1, rand(-.3, .3), 0, rand(1, 3), 0, .4, .12, 0, ...new THREE.Color(p.sp.color).toArray());
+        if (Math.random() < .5) { const c = _projC.set(p.sp.color); this.fx.p.emit(p.x, .1, rand(-.3, .3), 0, rand(1, 3), 0, .4, .12, 0, c.r, c.g, c.b); }
       } else if (p.kind === 'trap') {
         if (p.arm > 0) p.arm--;
         m.visible = p.arm > 0 || Math.floor(p.life * 6) % 2 === 0 || p.life > 1.5;
-        if (Math.random() < .3) this.fx.p.emit(p.x, .2, 0, 0, rand(.5, 1.5), 0, .5, .08, 0, ...new THREE.Color(p.sp.color).toArray());
+        if (Math.random() < .3) { const c = _projC.set(p.sp.color); this.fx.p.emit(p.x, .2, 0, 0, rand(.5, 1.5), 0, .5, .08, 0, c.r, c.g, c.b); }
         if (p.arm <= 0 && o.grounded() && o.vulnerable() && Math.abs(o.x - p.x) < .55) {
           p.dead = true; this.resolveHit(p, o, p.hit, new THREE.Vector3(p.x, .6, 0)); this.fx.explode(m.position, 1.4, p.sp.color); this.fx.crack(p.x, .8); Audio.boom(1.2);
         }
@@ -660,7 +662,8 @@ class GameCore {
       $('rl').textContent = this.mode === 'training' ? 'TRAINING' : (a.wins === 1 && b.wins === 1 ? 'FINAL' : 'ROUND ' + this.round);
     }
     const EL = this._hudE || (this._hudE = {}), E = id => EL[id] || (EL[id] = $(id)); // HUD nodes are static: look them up once
-    for (const [i, f] of [[1, a], [2, b]]) {
+    const PR = this._hudP || (this._hudP = [[1, null], [2, null]]); PR[0][1] = a; PR[1][1] = b; // (no per-frame arrays)
+    for (const [i, f] of PR) {
       const s = f.stamina / STAMINA.max; hudSet(E('s' + i), 'width', 'calc(' + Math.round(s * 200) / 2 + '% - 2px)');
       const sw = E('sw' + i); sw.classList.toggle('mid', s < .5 && s >= .22); sw.classList.toggle('low', s < .22);
       const bf = E('bf' + i);
@@ -669,7 +672,7 @@ class GameCore {
     }
     E('timer').classList.toggle('hurry', this.timer <= 10 && this.mode !== 'training');
     const now = this.t, hdt = Math.min(.05, Math.max(0, now - (this._hudT ?? now))); this._hudT = now;
-    for (const [i, f] of [[1, a], [2, b]]) {
+    for (const [i, f] of PR) {
       const pct = Math.max(0, f.hp / f.c.hp * 100);
       E('lowhp' + i).classList.toggle('on', pct < 25 && pct > 0 && this.fighting);
       const sg = 1 - (f.spCd || 0) / SPECIAL_CD; hudSet(E('g' + i), 'width', Math.round(sg * 100) + '%'); E('sg' + i).classList.toggle('full', sg >= 1);
@@ -688,6 +691,7 @@ class GameCore {
   }
   results(champ) { this.fighting = false; Audio.stopSong(); if (Arcade.on) Arcade.onResult(champ); else Menu.show('results', champ); }
 }
+const _projC = new THREE.Color(); // scratch colour for projectile trails
 function restoreStageLights() { const s = stageCfg || {}; hemi.intensity = s.hemi?.[2] ?? .5; key.intensity = s.keyI ?? 2.4; }
 function disposeTree(o) { o.traverse(x => { if (x.isMesh && !x.geometry?.userData.keep) { x.geometry?.dispose(); } }); } // cached sculpted meshes are shared
 
@@ -740,6 +744,9 @@ function splashText(text, cls) {
   const el = $('rintro'); el.className = cls; el.innerHTML = ''; el.style.opacity = 1; el.style.transform = ''; const tok = el._tok = {};
   const line = document.createElement('div'); line.className = 'txt'; el.appendChild(line);
   const spans = [...text].map(ch => { const s = document.createElement('span'); s.textContent = ch === ' ' ? '\u00a0' : ch; line.appendChild(s); return s; });
+  // each letter (and the whole splash) gets its own compositor layer: the per-frame scale/rotate/shake then only moves
+  // already-painted layers on the GPU, instead of re-painting giant glyphs every frame (the K.O. / ROUND hitches)
+  if (SPLASH_LAYERS.on) { el.style.willChange = 'transform, opacity'; line.style.willChange = 'transform'; for (const s of spans) s.style.willChange = 'transform, opacity'; }
   return { el, spans, tok, live: () => el._tok === tok };
 }
 function splashOut(sp, delay, dur = 300, grow = .35) {
@@ -763,6 +770,8 @@ function fightCall() { // "FIGHT!": elastic burst + shockwave ring
   anim({ k: 0 }, { k: [0, 1] }, { duration: 650, easing: 'outExpo', update: o => { ring.style.transform = `translate(-50%,-50%) scale(${.15 + o.k * 3.2})`; ring.style.opacity = 1 - o.k; } });
   splashOut(sp, 820, 320, .5);
 }
+const SPLASH_LAYERS = { on: true };
+window.__splash = { SPLASH_LAYERS, roundCall: t => roundCall(t), fightCall: () => fightCall(), koSplash: () => koSplash() }; // perf tests
 function koSplash() { // giant K . O slammed in letter by letter, trembles, holds, fades
   const sp = splashText('K.O.', 'ko'); streaks(sp, THEME.accent);
   const ring = document.createElement('div'); ring.className = 'shock red'; sp.el.appendChild(ring);
