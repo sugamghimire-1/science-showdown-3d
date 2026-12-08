@@ -387,7 +387,7 @@ async function preloadAll() {
   L.set(0, 'LOADING FONTS', 'Bangers and Rajdhani');
   if (document.fonts && document.fonts.load) await Promise.race([Promise.all([document.fonts.load('40px Bangers'), document.fonts.load('20px Rajdhani')]).catch(() => { }), sleep(2500)]);
   base = .03;
-  try { const got = await Models.init(); if (got.length) console.info('character models: ' + got.join(', ')); } catch (e) { console.warn('character models', e); } // game/models/<key>.glb
+  try { const got = await Models.init(); if (got.length) { console.info('character models: ' + got.join(', ')); await Models.prepare(['jensen', 'elon']); } } catch (e) { console.warn('character models', e); } // the title-screen pair // game/models/<key>.glb
   // 2. sculpt all 22 fighters (worker threads, cached in IndexedDB after the first launch) (40%)
   { let done = false; RealGen.whenAll().then(() => { done = true; });
     const ready = [], left = keys.slice();

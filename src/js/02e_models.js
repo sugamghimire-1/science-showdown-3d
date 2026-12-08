@@ -51,32 +51,99 @@ const Models = (() => {
   }
   const REQUIRED = ['hips', 'spine', 'head', 'shL', 'elL', 'haL', 'shR', 'elR', 'haR', 'thL', 'knL', 'ftL', 'thR', 'knR', 'ftR'];
 
+  // Models are listed at start-up but only parsed when a fight needs them (each one decodes ~30 MB of textures),
+  // and at most KEEP of them stay in memory.
+  const avail = new Set(), lru = [], pending = {}; const KEEP = 4;
   async function init() {
     const app = window.ssApp; if (!app || !app.listModels) return [];
     let keys = []; try { keys = await app.listModels(); } catch (e) { return []; }
-    for (const key of keys) {
-      if (!CHARS[key]) { console.warn('model ' + key + '.glb: no fighter with that key'); continue; }
-      try {
-        const bytes = await app.readModel(key); if (!bytes) continue;
-        const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-        const gltf = await new Promise((res, rej) => loader.parse(buf, '', res, rej));
-        const scene = gltf.scene || gltf.scenes[0], map = mapBones(scene), miss = REQUIRED.filter(n => !map[n]);
-        if (miss.length) { console.warn('model ' + key + '.glb: rig not recognised (missing ' + miss.join(', ') + '), using the sculpted fighter'); continue; }
-        let tris = 0; scene.traverse(o => { if (o.isMesh) { const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
-        if (tris > 80000) console.warn('model ' + key + '.glb has ' + Math.round(tris / 1000) + 'k triangles: aim for under 60k or fights may drop frames');
-        src[key] = { scene, tris };
-      } catch (e) { console.warn('model ' + key + '.glb failed to load', e); }
-    }
+    for (const key of keys) { if (CHARS[key]) avail.add(key); else console.warn('model ' + key + '.glb: no fighter with that key'); }
     // pose the models right before any scene renders (after three has updated the game skeleton's world matrices)
     THREE.Scene.prototype.onBeforeRender = function () { if (live.size) for (const m of live) if (m.inScene(this)) m.sync(); };
-    return Object.keys(src);
+    return [...avail];
   }
+  async function load(key) {
+    try {
+      const bytes = await window.ssApp.readModel(key); if (!bytes) return;
+      const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const gltf = await new Promise((res, rej) => loader.parse(buf, '', res, rej));
+      const scene = gltf.scene || gltf.scenes[0], map = mapBones(scene), miss = REQUIRED.filter(n => !map[n]);
+      if (miss.length) { console.warn('model ' + key + '.glb: rig not recognised (missing ' + miss.join(', ') + '), using the sculpted fighter'); avail.delete(key); return; }
+      let tris = 0; scene.traverse(o => { if (o.isMesh) { const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
+      if (tris > 80000) console.warn('model ' + key + '.glb has ' + Math.round(tris / 1000) + 'k triangles: aim for under 60k or fights may drop frames');
+      src[key] = { scene, tris };
+    } catch (e) { console.warn('model ' + key + '.glb failed to load', e); avail.delete(key); }
+  }
+  const top = (m) => { let o = m.root; while (o.parent) o = o.parent; return o; };
+  function inUse(key) { for (const m of live) if (m.key === key) return true; return false; }
+  function evict(keep) {
+    for (const m of [...live]) if (top(m) !== scene) live.delete(m); // fighters already thrown away (or in a one-off preview scene)
+    while (lru.length > KEEP) {
+      const i = lru.findIndex(k => !keep.includes(k) && !inUse(k)); if (i < 0) return;
+      const key = lru.splice(i, 1)[0], S = src[key]; delete src[key];
+      if (S) S.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) { for (const k in m) if (m[k] && m[k].isTexture) m[k].dispose(); m.dispose(); } } });
+    }
+  }
+  // load the models these fighters need (call before spawning them); resolves when they are ready
+  function prepare(keys) {
+    const want = keys.filter(k => k && avail.has(k));
+    for (const k of want) { const i = lru.indexOf(k); if (i >= 0) lru.splice(i, 1); lru.push(k); }
+    return Promise.all(want.map(k => src[k] ? null : (pending[k] ||= load(k).finally(() => { delete pending[k]; })))).then(() => evict(want));
+  }
+  const ready = (keys) => keys.every(k => !k || !avail.has(k) || !!src[k]);
+
+  // ---- fists: curl the model's finger bones once (they ride along with the hand from then on) ----
+  const FING = /(index|middle|ring|pinky|little|thumb)/;
+  function curlFingers(model) {
+    model.updateMatrixWorld(true);
+    const bones = []; model.traverse(o => { if (o.isBone && FING.test(norm(o.name))) bones.push(o); });
+    for (const s of ['L', 'R']) {
+      const mine = bones.filter(b => sideOf(norm(b.name)) === s), find = (f) => mine.filter(b => norm(b.name).includes(f)).sort((a, b) => depthOf(a) - depthOf(b));
+      const idx = find('index'), pk = find('pinky').length ? find('pinky') : find('little'), th = find('thumb');
+      if (!idx.length || !pk.length) continue;
+      if (idx.length >= 3) { const a = wpos(idx[1]).sub(wpos(idx[0])).normalize(), b = wpos(idx[2]).sub(wpos(idx[1])).normalize(); if (a.dot(b) < .6) continue; } // already a fist
+      const side = wpos(pk[0]).sub(wpos(idx[0])).normalize(), thumbTip = th.length ? wpos(th[th.length - 1]) : null;
+      const curl = (chain, angs, thumb) => {
+        for (let i = 0; i < chain.length; i++) {
+          const b = chain[i], kid = chain[i + 1] || b.children.find(c => c.isBone); model.updateMatrixWorld(true);
+          const p0 = wpos(b), dir = kid ? wpos(kid).sub(p0).normalize() : new THREE.Vector3(0, 1, 0).applyQuaternion(b.getWorldQuaternion(_qa)).normalize();
+          let palm = new THREE.Vector3().crossVectors(dir, side).normalize();
+          if (thumbTip && palm.dot(thumbTip.clone().sub(wpos(idx[0]))) < 0) palm.negate();
+          const axis = new THREE.Vector3().crossVectors(dir, palm).normalize(), q = new THREE.Quaternion().setFromAxisAngle(axis, angs[i] * (thumb ? .6 : 1));
+          const wq = b.getWorldQuaternion(new THREE.Quaternion()).premultiply(q);
+          b.quaternion.copy(b.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(wq));
+        }
+      };
+      for (const f of ['index', 'middle', 'ring', pk === find('pinky') ? 'pinky' : 'little']) curl(find(f), [1.35, 1.6, 1.1]);
+      // thumb: swing it across the curled fingers (toward the middle finger's middle knuckle), then bend its tip
+      const mid = find('middle');
+      if (th.length >= 2 && mid.length >= 2) {
+        model.updateMatrixWorld(true);
+        const b = th[0], from = wpos(th[th.length - 1]).sub(wpos(b)).normalize(), to = wpos(mid[1]).sub(wpos(b)).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(from, to); q.slerp(new THREE.Quaternion(), .25);
+        const wq = b.getWorldQuaternion(new THREE.Quaternion()).premultiply(q); b.quaternion.copy(b.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(wq));
+        curl(th.slice(1), [.35, .55]);
+      }
+    }
+    model.updateMatrixWorld(true);
+  }
+  const wpos = (o) => o.getWorldPosition(new THREE.Vector3());
+  const depthOf = (b) => { let d = 0; for (let p = b.parent; p; p = p.parent) d++; return d; };
 
   // ---- one fighter instance ----
   function bind(key, h) {
     const S = src[key], model = SkeletonUtils.clone(S.scene), wrap = new THREE.Group(); wrap.add(model); h.root.add(wrap);
     const map = mapBones(model), j = h.j;
-    model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (m && m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(m.envMapIntensity, .6); } });
+    model.traverse(o => {
+      if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+      o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); // own copy: rim colour and hit flash are per fighter
+      for (const m of [].concat(o.material)) {
+        if (m.envMapIntensity !== undefined) m.envMapIntensity = Math.min(m.envMapIntensity, .6);
+        if (m.transparent || m.alphaTest > 0) { m.transparent = false; m.alphaTest = /beard/.test(m.name) ? .42 : .5; m.depthWrite = true; m.side = THREE.DoubleSide; } // hair cards: cut-out, no sorting
+        if (/\.skin$/.test(m.name)) h.M.skin = m; else if (/\.hair$/.test(m.name)) h.M.hair = m;
+      }
+    });
+    curlFingers(model); // open hands become fists (our Blender-built fighters already ship with fists and are left alone)
     // 1. game skeleton in its rest stance (identity joints: arms and legs straight down)
     for (const n of JN) j[n].quaternion.identity(); j.hips.position.set(0, LEG.hip, 0); h.root.updateMatrixWorld(true);
     const wp = (o) => o.getWorldPosition(new THREE.Vector3()), local = (v) => h.root.worldToLocal(v.clone());
@@ -102,7 +169,7 @@ const Models = (() => {
     const hipOff = wp(map.hips).sub(wp(j.hips)); h.root.worldToLocal(hipOff.add(h.root.getWorldPosition(new THREE.Vector3()))); // offset in root space
     for (const n of JN) j[n].quaternion.identity(); // back to neutral; the Animator takes over from here
     const inst = {
-      wrap, model,
+      wrap, model, key, root: h.root,
       inScene(scene) { let o = h.root; while (o.parent) o = o.parent; return o === scene; },
       sync() {
         if (!wrap.visible || !h.root.visible) return;
@@ -120,8 +187,13 @@ const Models = (() => {
     return inst;
   }
 
-  return { init, has: (key) => !!src[key], bind, info: () => Object.fromEntries(Object.entries(src).map(([k, v]) => [k, Math.round(v.tris)])), live, mapBones };
+  return { init, prepare, ready, has: (key) => !!src[key], available: (key) => avail.has(key), bind, info: () => Object.fromEntries(Object.entries(src).map(([k, v]) => [k, Math.round(v.tris)])), live, mapBones };
 })();
+
+// fights wait for their fighters' models the same way they wait for background sculpts
+{ const when = RealGen.when, ready = RealGen.ready;
+  RealGen.when = (keys, urgent) => Promise.all([when(keys, urgent), Models.prepare(keys.filter(Boolean))]).then(() => { });
+  RealGen.ready = (keys) => ready(keys) && Models.ready(keys); }
 
 // a fighter built around an imported model: the game's joints (invisible) + the model, with the same API as makeRealHuman
 function makeModelHuman(spec, key) {
