@@ -8,6 +8,7 @@ const DISPLAY = () => path.join(app.getPath('userData'), 'display.json');
 let fpsCap = 60; try { fpsCap = JSON.parse(fs.readFileSync(DISPLAY(), 'utf8')).fpsCap; } catch (e) { }
 const unlocked = fpsCap === 0 || fpsCap > 60;
 if (unlocked) { app.commandLine.appendSwitch('disable-frame-rate-limit'); app.commandLine.appendSwitch('disable-gpu-vsync'); }
+require('./models-ipc.js')(__dirname); // character models: game/models/<fighterKey>.glb
 ipcMain.on('set-fps-cap', (e, cap) => { try { fs.writeFileSync(DISPLAY(), JSON.stringify({ fpsCap: cap })); } catch (err) { } });
 
 let win;

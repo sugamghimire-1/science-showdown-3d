@@ -37,6 +37,12 @@ python tools/build.py
 
 `python tools/build.py --out index.test.html` writes a separate test build next to it.
 
+## Character models
+
+Any fighter can use a rigged 3D model instead of its sculpted body. Drop `<fighterKey>.glb` into `game/models/`, or into a `models` folder next to the exe.
+The game maps the model's bones onto its own skeleton, so every move works. It handles Mixamo, Unreal, Rigify, Character Creator and VRoid rigs, in T-pose or A-pose.
+See `game/models/README.md` for the details and the triangle budget.
+
 ## Performance
 
 Built to hold 60 fps on 8 GB laptops with integrated graphics:

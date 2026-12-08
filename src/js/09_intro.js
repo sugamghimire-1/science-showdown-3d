@@ -225,7 +225,7 @@ const Intro = {
 // ---------- boot ----------
 const game = new GameCore();
 window.Game = game;
-window.__dbg = { THREE, camera, scene, POSES, MOVES, Menu, loadStage, renderer, Pad, CPU, CHARS, ROSTER, GFX, applyGfx, Intro, STAGES, Replay, Arcade, makeBoss, Training, BINDS, REAL_CACHE, renderFrame, composer, bloom, makeProp, makeBlackHole, DRS, applyResolution, get stageGroup() { return stageGroup; }, PostFX, keyLight: key, ARENA, arenaHype, H, HP_SCALE,
+window.__dbg = { THREE, Models, makeHuman, JN, camera, scene, POSES, MOVES, Menu, loadStage, renderer, Pad, CPU, CHARS, ROSTER, GFX, applyGfx, Intro, STAGES, Replay, Arcade, makeBoss, Training, BINDS, REAL_CACHE, renderFrame, composer, bloom, makeProp, makeBlackHole, DRS, applyResolution, get stageGroup() { return stageGroup; }, PostFX, keyLight: key, ARENA, arenaHype, H, HP_SCALE,
   // test helper: grid of face portraits
   faces(keys, W = 300) {
     const C = 6, R = Math.ceil(keys.length / C), r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W * C, W * 1.2 * R, false); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.setScissorTest(true);
@@ -387,6 +387,7 @@ async function preloadAll() {
   L.set(0, 'LOADING FONTS', 'Bangers and Rajdhani');
   if (document.fonts && document.fonts.load) await Promise.race([Promise.all([document.fonts.load('40px Bangers'), document.fonts.load('20px Rajdhani')]).catch(() => { }), sleep(2500)]);
   base = .03;
+  try { const got = await Models.init(); if (got.length) console.info('character models: ' + got.join(', ')); } catch (e) { console.warn('character models', e); } // game/models/<key>.glb
   // 2. sculpt all 22 fighters (worker threads, cached in IndexedDB after the first launch) (40%)
   { let done = false; RealGen.whenAll().then(() => { done = true; });
     const ready = [], left = keys.slice();
