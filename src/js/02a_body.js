@@ -3,7 +3,7 @@
 // spec: { gender:'m'|'f', skin, hair, hairStyle, facial, facialColor, glasses:'round'|'rect', top, topColor(top), inner, tie, pants, shoe, sole, scale, bulk }
 const SLEEVELESS_TOPS = new Set(['tee']);
 function makeHuman(spec, key) {
-  if (GFX.style === 'real') return makeRealHuman(spec, key);
+  if (GFX.style === 'real') return Models.has(key) ? makeModelHuman(spec, key) : makeRealHuman(spec, key); // imported GLB model if there is one (02e_models.js)
   const root = new THREE.Group();
   const rig = new THREE.Group(); rig.scale.setScalar(spec.scale || 1); root.add(rig);
   const j = {}, F = spec.gender === 'f';

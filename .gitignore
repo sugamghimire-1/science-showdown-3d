@@ -1,3 +1,4 @@
 node_modules/
 dist/
 game/index.*.html
+shot.js
