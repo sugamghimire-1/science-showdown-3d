@@ -16,7 +16,7 @@ function addRim(h, color) {
     if (!m || Array.isArray(m) || !m.isMeshStandardMaterial || m.transparent || mats.includes(m)) return; mats.push(m);
   });
   for (const m of mats) {
-    const k = m === h.M?.skin ? .8 : m === h.M?.hair ? .55 : 1;
+    const k = (h.model ? .32 : 1) * (m === h.M?.skin ? .8 : m === h.M?.hair ? .55 : 1); // imported realistic models: a subtle edge only
     m.onBeforeCompile = sh => {
       sh.uniforms.rimColor = u.rimColor; sh.uniforms.rimGain = u.rimGain; sh.uniforms.rimK = { value: k };
       sh.fragmentShader = 'uniform vec3 rimColor; uniform float rimGain; uniform float rimK;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',

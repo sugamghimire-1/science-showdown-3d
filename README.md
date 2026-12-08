@@ -43,6 +43,11 @@ Any fighter can use a rigged 3D model instead of its sculpted body. Drop `<fight
 The game maps the model's bones onto its own skeleton, so every move works. It handles Mixamo, Unreal, Rigify, Character Creator and VRoid rigs, in T-pose or A-pose.
 See `game/models/README.md` for the details and the triangle budget.
 
+All 22 fighters ship with realistic rigged models built in Blender with [MPFB](https://static.makehumancommunity.org/mpfb.html)
+(MakeHuman for Blender) from the free CC0 MakeHuman system assets: real skin textures, eyes, hair and clothing, each recoloured
+to the fighter's look, with painted facial hair, moustaches, glasses and fists added by `tools/blender/build_fighters.py`.
+Models load only when their fighter is picked, so start-up stays fast.
+
 ## Performance
 
 Built to hold 60 fps on 8 GB laptops with integrated graphics:
